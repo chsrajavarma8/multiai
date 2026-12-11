@@ -64,6 +64,7 @@ def test_update_runs_pip_from_github(monkeypatch):
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(commands, "_move_running_launchers", lambda: [])
     r = runner.invoke(app, ["update"])
     assert r.exit_code == 0, r.output
     assert len(calls) == 2 and all(UPDATE_URL in c for c in calls)
@@ -74,3 +75,20 @@ def test_update_offline_fails_cleanly(monkeypatch):
     monkeypatch.setattr(commands, "_latest_version", lambda timeout=5.0: None)
     r = runner.invoke(app, ["update"])
     assert r.exit_code == 1 and "Could not reach GitHub" in r.output
+
+
+def test_windows_launcher_move_and_restore(tmp_path, monkeypatch):
+    monkeypatch.setattr(commands, "_scripts_dir", lambda: tmp_path)
+    monkeypatch.setattr(commands.sys, "platform", "win32")
+    exe = tmp_path / "multiai.exe"
+    exe.write_text("old launcher")
+    moved = commands._move_running_launchers()
+    assert not exe.exists() and len(moved) == 1
+    commands._restore_launchers(moved)  # pip failed: put the old one back
+    assert exe.read_text() == "old launcher"
+    moved = commands._move_running_launchers()
+    exe.write_text("new launcher")  # pip succeeded
+    commands._restore_launchers(moved)
+    assert exe.read_text() == "new launcher"
+    commands._cleanup_old_launchers()
+    assert [p.name for p in tmp_path.iterdir()] == ["multiai.exe"]

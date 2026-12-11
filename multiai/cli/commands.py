@@ -7,6 +7,7 @@ import functools
 import json
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Annotated, Any, TypeVar
 
 import typer
@@ -1377,22 +1378,67 @@ def doctor(
     console.print("[green]Everything needed is working.[/green]")
 
 
+def _scripts_dir() -> Path:
+    return Path(sys.executable).parent
+
+
+def _cleanup_old_launchers() -> None:
+    """Delete launchers moved aside by a previous Windows update (now unlocked)."""
+    for old in _scripts_dir().glob("multiai*.exe.old-*"):
+        with contextlib.suppress(OSError):
+            old.unlink()
+
+
+def _move_running_launchers() -> list[tuple[Path, Path]]:
+    """Windows locks a running .exe against overwriting but allows renaming it.
+
+    Move our launcher(s) aside so pip can write fresh ones; returns the moves so they
+    can be undone if the update fails.
+    """
+    if sys.platform != "win32":
+        return []
+    import time
+
+    moved: list[tuple[Path, Path]] = []
+    for exe in _scripts_dir().glob("multiai*.exe"):
+        target = exe.with_name(f"{exe.name}.old-{int(time.time())}")
+        try:
+            exe.replace(target)
+            moved.append((exe, target))
+        except OSError:
+            pass
+    return moved
+
+
+def _restore_launchers(moved: list[tuple[Path, Path]]) -> None:
+    for original, aside in moved:
+        if not original.exists():
+            with contextlib.suppress(OSError):
+                aside.replace(original)
+
+
 @app.command()
 @handle_errors
 def update(
     check: Annotated[
         bool, typer.Option("--check", help="Only check whether an update is available.")
     ] = False,
+    force: Annotated[
+        bool, typer.Option("--force", help="Reinstall even if up to date (repairs an install).")
+    ] = False,
 ) -> None:
     """Update MultiAI to the latest version from GitHub."""
+    import os
     import subprocess
 
     from multiai import UPDATE_URL
 
+    source = os.environ.get("MULTIAI_UPDATE_SOURCE") or UPDATE_URL
+    _cleanup_old_launchers()
     latest = _latest_version()
-    if latest is None:
+    if latest is None and not force:
         raise ConfigError("Could not reach GitHub to check for updates. Check your connection.")
-    newer = _version_tuple(latest) > _version_tuple(__version__)
+    newer = latest is not None and _version_tuple(latest) > _version_tuple(__version__)
     if check:
         if newer:
             console.print(
@@ -1401,18 +1447,21 @@ def update(
         else:
             console.print(f"You have the latest version ({__version__}).")
         return
-    if not newer:
+    if not newer and not force:
         console.print(f"You already have the latest version ({__version__}).")
         return
-    console.print(f"Updating MultiAI {__version__} → [bold]{latest}[/bold] ...")
-    # Reinstall only this package first (fast, works while the launcher is in use),
-    # then make sure any new dependencies are present.
+    label = latest if newer else "a fresh copy"
+    console.print(f"Updating MultiAI {__version__} → [bold]{label}[/bold] ...")
+    # Reinstall only this package first, then make sure any new dependencies are present.
     base = [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check"]
     steps = (
-        [*base, "--upgrade", "--force-reinstall", "--no-deps", UPDATE_URL],
-        [*base, UPDATE_URL],
+        [*base, "--upgrade", "--force-reinstall", "--no-deps", source],
+        [*base, source],
     )
+    moved = _move_running_launchers()
     for step in steps:
         if subprocess.run(step, check=False).returncode != 0:
+            _restore_launchers(moved)
             raise ConfigError("Update failed. You can always re-run the installer from the README.")
-    console.print(f"[green]✔[/green] Updated to {latest}. Your accounts and keys are unchanged.")
+    _restore_launchers(moved)  # only restores if pip did not create a new launcher
+    console.print(f"[green]✔[/green] Updated to {label}. Your accounts and keys are unchanged.")

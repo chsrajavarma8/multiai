@@ -232,7 +232,7 @@ removes the hook, and a backup of your profile is kept as `*.multiai-backup`.
 | `multiai shell install\|uninstall\|status\|init SHELL` | Manage the per-terminal shell hook |
 | `multiai ls` / `current` / `add` | Shortcuts for `account list` / `current` / `add` |
 | `multiai doctor [--offline]` | Check the setup and show how to fix problems |
-| `multiai update [--check]` | Update to the latest version from GitHub |
+| `multiai update [--check] [--force]` | Update to the latest version from GitHub (`--force` repairs) |
 | `multiai account add PROVIDER [options]` | Add an account (see below) |
 | `multiai account list [-p P] [--json]` | List accounts (● active, ★ default) |
 | `multiai account current [-p P] [--json]` | Active account per provider and where the choice came from |
