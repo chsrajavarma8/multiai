@@ -1002,6 +1002,34 @@ _NO_HOOK = (
 )
 
 
+def _explain_no_hook(assignments: dict[str, str | None]) -> None:
+    """Explain why this window wasn't changed, and fix it right away where possible."""
+    from multiai.cli import shell as sh
+
+    shell = sh.detect_shell()
+    hint = _manual_hint(assignments)
+    hook = sh.cmd_hook_path(_ctx().settings.paths.data_dir)
+    if shell == "cmd" and sh.cmd_installed() and sh.cmd_activate_here(hook):
+        err_console.print(
+            "[green]✔[/green] Turned on MultiAI for this Command Prompt window. "
+            "[bold]Run the same command again.[/bold]"
+        )
+        return
+    if shell == "powershell":
+        try:
+            installed = any(sh.is_installed(t) for t in sh.profile_targets("powershell"))
+        except MultiAIError:
+            installed = False
+        if installed:
+            err_console.print(
+                "[yellow]This window was opened before the setup.[/yellow] Open a new window, "
+                "or load it here with:\n    . $PROFILE.CurrentUserAllHosts\n"
+                f"  Or set it by hand in this window:\n{hint}"
+            )
+            return
+    err_console.print(_NO_HOOK.format(hint=hint))
+
+
 @app.command("use")
 @handle_errors
 def use(
@@ -1027,7 +1055,7 @@ def use(
         if emit:
             typer.echo(f"set {var} {account.name}")
             return
-        err_console.print(_NO_HOOK.format(hint=_manual_hint({var: account.name})))
+        _explain_no_hook({var: account.name})
         raise typer.Exit(1)
     finally:
         ctx.close()
@@ -1050,7 +1078,7 @@ def unuse(
         for var in names:
             typer.echo(f"unset {var}")
         return
-    err_console.print(_NO_HOOK.format(hint=_manual_hint(dict.fromkeys(names))))
+    _explain_no_hook(dict.fromkeys(names))
     raise typer.Exit(1)
 
 
@@ -1191,6 +1219,8 @@ def shell_install(shell: ShellOpt = None) -> None:
             console.print(
                 f"[green]✔[/green] {action.capitalize()} Command Prompt integration ({hook})"
             )
+            if sh.detect_shell() == "cmd" and sh.cmd_activate_here(hook):
+                console.print("[green]✔[/green] Already active in this Command Prompt window")
             continue
         for target in sh.profile_targets(name):
             action = sh.install_into(target)

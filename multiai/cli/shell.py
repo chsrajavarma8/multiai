@@ -347,5 +347,29 @@ def cmd_uninstall(hook_dir: Path) -> bool:
     return removed
 
 
+def cmd_activate_here(hook: Path) -> bool:
+    """Define the doskey macro in the *current* console so this cmd window works right away.
+
+    Doskey macros belong to the console window, so a child process (us) can add one for
+    the cmd.exe that started it. The command line is passed verbatim (no re-quoting).
+    """
+    if os.name != "nt" or not hook.is_file():
+        return False
+    try:
+        result = subprocess.run(
+            f'doskey /exename=cmd.exe multiai="{hook}" $*',
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def cmd_hook_path(data_dir: Path) -> Path:
+    return data_dir / "shell" / CMD_HOOK_NAME
+
+
 def cmd_installed() -> bool:
     return os.name == "nt" and CMD_HOOK_NAME in _read_autorun()

@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-11
+
+### Fixed
+- After `multiai shell install` in Command Prompt, the **current** window works right away
+  (no need to open a new one).
+- `multiai use` in a window opened before the setup no longer tells you to install again:
+  in cmd it turns MultiAI on for that window ("run the same command again"), and in
+  PowerShell it shows the one line that loads it.
+
 ## [1.4.0] - 2026-12-11
 
 ### Added
