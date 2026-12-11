@@ -79,6 +79,8 @@ class BaseProvider(ABC):
     usage_url: str
     auth_methods: tuple[AuthMethodInfo, ...]
     extra_settings: tuple[SettingSpec, ...] = ()
+    cli_login_args: tuple[str, ...] = ()
+    """Arguments that start the official CLI's sign-in (e.g. ``codex login``)."""
     cli_login_markers: tuple[str, ...] = ()
     """Files the official CLI creates in its profile after a successful sign-in.
     MultiAI only checks that they exist; it never opens them."""

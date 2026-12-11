@@ -37,7 +37,7 @@ from multiai.security import Secret
 
 app = typer.Typer(
     name="multiai",
-    help="MultiAI Account Manager - manage multiple Google Gemini and Anthropic Claude accounts.",
+    help="MultiAI Account Manager - manage multiple Claude, Codex (OpenAI) and Gemini accounts.",
     no_args_is_help=True,
     rich_markup_mode="rich",
     # Never render local variables in tracebacks: they could contain secrets.
@@ -339,6 +339,12 @@ def account_add(
             if name is None and _interactive():
                 name = _ask_name(mgr, provider, auth)
         method = impl.auth_method(auth)
+        if provider is Provider.GEMINI and auth is AuthType.CLI_PROFILE:
+            err_console.print(
+                "[yellow]Note:[/yellow] since 18 June 2026 Gemini CLI only accepts Google sign-in "
+                "from work/school accounts with a Gemini Code Assist licence. Personal accounts "
+                "and Google AI Pro/Ultra should use an API key: multiai add gemini --auth api-key"
+            )
         should_verify = ctx.settings.verify_on_add if verify is None else verify
 
         secret: Secret | None = None
@@ -439,19 +445,35 @@ def _ask_auth_type(provider: Provider, *, key_given: bool) -> AuthType:
                 "pay-as-you-go key from platform.claude.com, for scripts and apps",
             ),
         ]
-    else:
+    elif provider is Provider.CODEX:
         options = [
             (
                 "1",
                 AuthType.CLI_PROFILE,
-                "Google account login (Google AI Pro / free tier)",
-                "use Gemini CLI in the terminal; you sign in with Google in the browser",
+                "ChatGPT plan (Plus / Pro / Business)",
+                "use Codex in the terminal with your ChatGPT plan; you sign in in the browser",
             ),
             (
                 "2",
                 AuthType.API_KEY,
-                "Gemini API key (AIza...)",
-                "key from aistudio.google.com, for scripts and apps",
+                "OpenAI API key (sk-...)",
+                "usage-based key from platform.openai.com, for scripts and apps",
+            ),
+        ]
+    else:
+        options = [
+            (
+                "1",
+                AuthType.API_KEY,
+                "Gemini API key (AIza...) - recommended",
+                "free tier available at aistudio.google.com/apikey; works with Gemini CLI",
+            ),
+            (
+                "2",
+                AuthType.CLI_PROFILE,
+                "Google sign-in (work/school Gemini Code Assist licence only)",
+                "personal Google accounts and Google AI Pro/Ultra can no longer sign in to "
+                "Gemini CLI (since 18 June 2026)",
             ),
             ("3", AuthType.VERTEX, "Google Cloud Vertex AI", "for Google Cloud projects"),
         ]
@@ -761,14 +783,14 @@ def _launch_login(ctx: AppContext, account: Account) -> int:
     console.print(
         f"Launching the official [bold]{impl.cli_binary}[/bold] CLI with an isolated profile "
         f"for {account.ref}.\n[dim]Complete the login inside it "
-        + (
-            "(type /login if not prompted)"
-            if account.provider is Provider.CLAUDE
-            else "(choose 'Login with Google')"
-        )
-        + ", then exit. MultiAI never reads the resulting tokens.[/dim]"
+        + {
+            Provider.CLAUDE: "(type /login if not prompted), then exit",
+            Provider.CODEX: "(choose 'Sign in with ChatGPT' in the browser)",
+            Provider.GEMINI: "(choose 'Sign in with Google'), then exit",
+        }[account.provider]
+        + ". MultiAI never reads the resulting tokens.[/dim]"
     )
-    code = run_official_cli(impl.cli_binary, env)
+    code = run_official_cli(impl.cli_binary, env, list(impl.cli_login_args))
     result = mgr.verify(account)
     console.print(
         f"{account.ref}: ",
@@ -1125,6 +1147,12 @@ def run_claude(ctx: typer.Context) -> None:
     raise typer.Exit(_launch_tool(Provider.CLAUDE, list(ctx.args)))
 
 
+@app.command("codex", context_settings=_TOOL_SETTINGS, help=_TOOL_HELP.format(tool="codex"))
+@handle_errors
+def run_codex(ctx: typer.Context) -> None:
+    raise typer.Exit(_launch_tool(Provider.CODEX, list(ctx.args)))
+
+
 @app.command("gemini", context_settings=_TOOL_SETTINGS, help=_TOOL_HELP.format(tool="gemini"))
 @handle_errors
 def run_gemini(ctx: typer.Context) -> None:
@@ -1473,7 +1501,8 @@ def doctor(
     # Official CLIs.
     for binary, label, url in (
         ("claude", "Claude Code", "https://code.claude.com/docs/en/setup"),
-        ("gemini", "Gemini CLI", "https://github.com/google-gemini/gemini-cli"),
+        ("gemini", "Gemini CLI", "npm install -g @google/gemini-cli"),
+        ("codex", "Codex CLI", "npm install -g @openai/codex"),
     ):
         path = shutil.which(binary)
         if path:

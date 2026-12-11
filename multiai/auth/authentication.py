@@ -105,7 +105,8 @@ def run_official_cli(
             f"The official '{binary}' CLI was not found on PATH. Install it first:\n"
             + {
                 "claude": "  https://code.claude.com/docs/en/setup",
-                "gemini": "  https://github.com/google-gemini/gemini-cli#installation",
+                "gemini": "  npm install -g @google/gemini-cli",
+                "codex": "  npm install -g @openai/codex",
             }.get(binary, "")
         )
     completed = subprocess.run([path, *(args or [])], env=dict(env), cwd=cwd, check=False)

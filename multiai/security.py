@@ -9,6 +9,7 @@ from collections.abc import Iterable
 # rendering text that came from a third party (e.g. an HTTP error body).
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"sk-ant-[A-Za-z0-9_\-]{8,}"),  # Anthropic keys
+    re.compile(r"sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{20,}"),  # OpenAI keys
     re.compile(r"AIza[0-9A-Za-z_\-]{20,}"),  # Google API keys
     re.compile(r"ya29\.[0-9A-Za-z_\-\.]{10,}"),  # Google OAuth access tokens
 )

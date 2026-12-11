@@ -4,7 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
 
-Manage multiple **Google Gemini** and **Anthropic Claude** accounts from one terminal.
+Manage multiple **Anthropic Claude**, **OpenAI Codex** and **Google Gemini** accounts from one
+terminal.
 Add, switch, verify, rename and remove accounts, and launch tools with the right
 credentials, while your keys stay in the OS keychain.
 
@@ -15,7 +16,8 @@ $ multiai account list
  ┃    ┃ Provider ┃ Name      ┃ Auth        ┃ Status         ┃ Verified ┃ Models ┃
  ┡━━━━╇━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━┩
  │ ●★ │ claude   │ work      │ api-key     │ ✔ valid        │ 2m ago   │      9 │
- │    │ claude   │ personal  │ cli-profile │ ↗ official CLI │ 1h ago   │      - │
+ │    │ claude   │ personal  │ cli-profile │ ✔ signed in    │ 1h ago   │      - │
+ │ ●★ │ codex    │ chatgpt   │ cli-profile │ ✔ signed in    │ 5m ago   │      - │
  │ ●★ │ gemini   │ account-1 │ api-key     │ ✔ valid        │ just now │     41 │
  └────┴──────────┴───────────┴─────────────┴────────────────┴──────────┴────────┘
  ● active   ★ default
@@ -27,6 +29,8 @@ $ multiai account list
 - [How authentication works (read this first)](#how-authentication-works-read-this-first)
 - [Installation](#installation)
 - [Use your Claude Pro / Max subscription](#use-your-claude-pro--max-subscription-in-the-terminal)
+- [Use your ChatGPT plan with Codex](#use-your-chatgpt-plan-with-codex)
+- [Gemini: what works in 2026](#gemini-what-works-in-2026)
 - [Quick start](#quick-start)
 - [Different accounts in different terminals](#different-accounts-in-different-terminals)
 - [Command reference](#command-reference)
@@ -39,7 +43,7 @@ $ multiai account list
 
 ## Features
 
-- Multiple Gemini and Claude accounts, each with its own isolated credential.
+- Multiple Claude, Codex (OpenAI) and Gemini accounts, each with its own isolated credential.
 - Officially supported authentication only: API keys, Vertex AI IAM, and the providers'
   own CLIs for subscription logins.
 - Credentials are kept in the **OS keychain** (macOS Keychain, Windows Credential Manager,
@@ -49,7 +53,8 @@ $ multiai account list
   environment variable.
 - Per-account settings, such as `default_model`, `workspace_id`, or Vertex `project`/`location`.
 - Live verification and model listing through each provider's official API.
-- An interactive **Rich dashboard** that shows both providers side by side.
+- One-command launchers: `multiai claude`, `multiai codex`, `multiai gemini`.
+- An interactive **Rich dashboard** that shows all providers side by side.
 - `multiai exec` runs any command with the selected account's credentials in its
   environment. The keys are never printed.
 - Linux, macOS and Windows; Python 3.12+; MIT licensed; JSON output for scripting.
@@ -66,7 +71,9 @@ rate limits.
 | Claude | `cli-profile` | Isolated `CLAUDE_CONFIG_DIR` for the official **Claude Code** CLI. Claude Code performs the login (Pro/Max/Team/Enterprise or Console). | ✅ one login per profile dir | Nothing secret. Claude Code owns its token. |
 | Gemini | `api-key` | Gemini API key from Google AI Studio, billed per Cloud project | ✅ one per key / project / Google account | Key in OS keychain |
 | Gemini | `vertex` | Gemini on Vertex AI using IAM (ADC or a service-account file) | ✅ one per project / service account | Project, location and credentials *path* only |
-| Gemini | `cli-profile` | Isolated `GEMINI_CLI_HOME` for the official **Gemini CLI**, which performs "Sign in with Google" | ✅ one login per profile dir | Nothing secret. Gemini CLI owns its token. |
+| Gemini | `cli-profile` | Isolated `GEMINI_CLI_HOME` for the official **Gemini CLI** "Sign in with Google". Since 18 June 2026 only for work/school Gemini Code Assist licences | ✅ one login per profile dir | Nothing secret. Gemini CLI owns its token. |
+| Codex | `api-key` | OpenAI API key (`sk-…`) from platform.openai.com, usage-based | ✅ one per key / project / org | Key in OS keychain |
+| Codex | `cli-profile` | Isolated `CODEX_HOME` for the official **Codex CLI**, which performs "Sign in with ChatGPT" (Plus/Pro/Business) | ✅ one login per profile dir | Nothing secret. Codex owns its `auth.json`. |
 
 Run `multiai providers` to see this table in your terminal.
 
@@ -79,7 +86,10 @@ Run `multiai providers` to see this table in your terminal.
   in and uses its own token. If you paste a subscription token (`sk-ant-oat…`) as an API
   key, MultiAI warns you.
 - **Google AI Pro/Ultra** (formerly Gemini Advanced) is a consumer subscription. It is not a
-  Gemini API credential. The API is billed per Google Cloud project.
+  Gemini API credential, and since 18 June 2026 it can no longer sign in to Gemini CLI.
+- **ChatGPT Plus/Pro** works in the terminal through **Codex**, which OpenAI officially
+  supports with "Sign in with ChatGPT". MultiAI runs the official `codex login` in a separate
+  `CODEX_HOME` per account and never reads the token.
 
 See [docs/authentication.md](docs/authentication.md) for the research behind these choices.
 
@@ -103,7 +113,7 @@ Then open a **new terminal** and run `multiai init`.
 
 **Update** any time with `multiai update` (your accounts and keys are kept).
 **Something not working?** Run `multiai doctor`. It checks Python, key storage, accounts,
-the shell hook and Claude Code / Gemini CLI, and tells you how to fix each problem.
+the shell hook and Claude Code / Codex / Gemini CLI, and tells you how to fix each problem.
 
 Prefer to do it yourself?
 
@@ -147,12 +157,42 @@ multiai claude pro        # Claude Code, using your Pro/Max plan
 ```
 
 Add one profile per subscription (for example `-n work-max` and `-n personal-pro`), and use
-`multiai use <name>` to keep a different one in each terminal. Google accounts work the same
-way for Gemini CLI: `multiai add gemini --pro`.
+`multiai use <name>` to keep a different one in each terminal.
 
 Claude Code does the login and keeps the token; MultiAI never reads it. Anthropic only
 allows Pro/Max logins inside Claude Code and Claude.ai, so a subscription works for
 `multiai claude` but not as an API key for scripts. Scripts need a Console API key.
+
+## Use your ChatGPT plan with Codex
+
+Install Codex once (`npm install -g @openai/codex`), then:
+
+```bash
+multiai add codex --pro -n chatgpt   # or just: multiai add codex  and choose 1
+```
+
+Codex opens its **Sign in with ChatGPT** page in your browser. When it's done:
+
+```bash
+multiai codex chatgpt     # Codex, using your ChatGPT plan
+```
+
+For OpenAI API keys use `multiai add codex --auth api-key`. The key is exported as
+`OPENAI_API_KEY` for Codex and for your own scripts.
+
+## Gemini: what works in 2026
+
+Since **18 June 2026**, Gemini CLI no longer accepts *personal* Google accounts or Google AI
+Pro/Ultra subscriptions. Google points those users to its Antigravity CLI. What still works:
+
+| You have | Use |
+|---|---|
+| A personal Google account (free) | **Gemini API key** from aistudio.google.com/apikey (free tier): `multiai add gemini` and choose 1 |
+| Google Cloud | `multiai add gemini --auth vertex -s project=… -s location=…` |
+| A work/school Gemini Code Assist licence | `multiai add gemini --auth cli-profile`, then sign in with Google |
+
+Then `multiai gemini` starts Gemini CLI with that account (install it with
+`npm install -g @google/gemini-cli`).
 
 ## Quick start
 
@@ -190,6 +230,7 @@ multiai shell install        # then open a NEW terminal
 | `multiai use work` | Use `work` in **this terminal only** (also `multiai use claude work`; `multiai use claude` or just `multiai use` to pick from a list) |
 | `multiai claude` | Start Claude Code with this terminal's Claude account |
 | `multiai claude work` | Start Claude Code as `work`, without changing anything |
+| `multiai codex` | Start Codex with this terminal's Codex account |
 | `multiai gemini` | Start Gemini CLI with this terminal's Gemini account |
 | `multiai open work --run` | Open a **new window** already set to `work` and start the tool in it |
 | `multiai current` | What this terminal is using |
@@ -308,6 +349,8 @@ multiai exec -- python compare_models.py        # both active accounts at once
 | Gemini `api-key` | `GEMINI_API_KEY` (+ `GEMINI_MODEL`) |
 | Gemini `vertex` | `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, `GOOGLE_APPLICATION_CREDENTIALS` |
 | Gemini `cli-profile` | `GEMINI_CLI_HOME` |
+| Codex `api-key` | `OPENAI_API_KEY` (+ `OPENAI_MODEL`) |
+| Codex `cli-profile` | `CODEX_HOME` |
 
 There is deliberately no `multiai env` command that prints `export KEY=…`, because that
 would put your keys into terminal scrollback and logs.

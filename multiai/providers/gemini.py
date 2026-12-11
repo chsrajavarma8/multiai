@@ -65,9 +65,11 @@ class GeminiProvider(BaseProvider):
         ),
         AuthMethodInfo(
             AuthType.CLI_PROFILE,
-            "Gemini CLI profile (Sign in with Google)",
-            "An isolated GEMINI_CLI_HOME for the official Gemini CLI. The CLI performs the "
-            "Google sign-in; MultiAI never sees the token.",
+            "Gemini CLI profile (Sign in with Google - work/school licences)",
+            "An isolated GEMINI_CLI_HOME for the official Gemini CLI, which performs the "
+            "Google sign-in. Since 18 June 2026 this only works for Gemini Code Assist "
+            "Standard/Enterprise (Workspace) accounts - not personal accounts or Google AI "
+            "Pro/Ultra; use an API key for those. MultiAI never sees the token.",
             "Yes - each profile directory holds its own independent Gemini CLI login.",
             "Install Gemini CLI, then run: multiai account login <name>",
         ),

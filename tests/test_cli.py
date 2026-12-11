@@ -273,3 +273,34 @@ def test_interactive_chooser_picks_api_key(monkeypatch):
 from multiai.accounts.models import AuthType as _AuthType  # noqa: E402
 
 AuthTypeAPI = _AuthType.API_KEY
+
+
+def test_codex_accounts_end_to_end(monkeypatch):
+    from tests.conftest import VALID_OPENAI_KEY
+
+    r = invoke("add", "codex", "-n", "chatgpt", "--pro")
+    assert r.exit_code == 0, r.output
+    r = invoke("add", "codex", "-n", "api", "--key-stdin", input=VALID_OPENAI_KEY)
+    assert r.exit_code == 0, r.output
+    assert VALID_OPENAI_KEY not in r.output
+    data = {a["name"]: a for a in json.loads(invoke("ls", "--json").output)}
+    assert data["chatgpt"]["auth_type"] == "cli-profile"
+    assert data["api"]["status"] == "valid"
+    calls = []
+    monkeypatch.setattr(
+        "multiai.cli.commands.run_official_cli",
+        lambda binary, env, args=None, cwd=None: calls.append((binary, dict(env), args)) or 0,
+    )
+    assert invoke("codex", "api").exit_code == 0
+    binary, env, _ = calls[-1]
+    assert binary == "codex" and env["OPENAI_API_KEY"] == VALID_OPENAI_KEY
+    assert invoke("codex", "chatgpt").exit_code == 0
+    assert "CODEX_HOME" in calls[-1][1] and "OPENAI_API_KEY" not in calls[-1][1]
+    r = invoke("use", "codex", "chatgpt", "--emit")
+    assert r.stdout.strip() == "set MULTIAI_CODEX_ACCOUNT chatgpt"
+
+
+def test_gemini_google_login_warns_about_personal_accounts():
+    r = invoke("add", "gemini", "-n", "work", "--auth", "cli-profile")
+    assert r.exit_code == 0
+    assert "18 June 2026" in " ".join(r.output.split())

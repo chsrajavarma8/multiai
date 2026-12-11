@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-11
+
+### Added
+- **OpenAI Codex** as a third provider: `multiai add codex`, `multiai codex`,
+  `multiai use codex …`. It supports ChatGPT plans (Plus/Pro/Business) through Codex's
+  official "Sign in with ChatGPT" (`codex login` in an isolated `CODEX_HOME`), and OpenAI
+  API keys (exported as `OPENAI_API_KEY`).
+- `doctor` checks for the Codex CLI; install hints for Codex and Gemini CLI via npm.
+
+### Changed
+- Gemini setup now recommends an API key. Since 18 June 2026, Gemini CLI no longer
+  accepts personal Google accounts or Google AI Pro/Ultra; Google sign-in is offered only
+  for work/school Gemini Code Assist licences, with a clear warning.
+
 ## [1.4.1] - 2026-12-11
 
 ### Fixed

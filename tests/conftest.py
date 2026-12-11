@@ -21,6 +21,8 @@ VALID_GEMINI_KEY = "AIza" + "C" * 31 + "gem1"
 INVALID_KEY_CLAUDE = "sk-ant-api03-" + "Z" * 40 + "badd"
 INVALID_KEY_GEMINI = "AIza" + "Z" * 31 + "badd"
 RATE_LIMITED_CLAUDE = "sk-ant-api03-" + "R" * 40 + "rate"
+VALID_OPENAI_KEY = "sk-proj-" + "O" * 40 + "open"
+INVALID_OPENAI_KEY = "sk-proj-" + "X" * 40 + "nope"
 
 CLAUDE_MODELS = [
     {"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "type": "model"},
@@ -85,6 +87,24 @@ class FakeAPI:
                     },
                 )
             return httpx.Response(200, json={"models": GEMINI_MODELS})
+        if host == "api.openai.com" and request.url.path == "/v1/models":
+            auth = request.headers.get("authorization", "")
+            if auth != f"Bearer {VALID_OPENAI_KEY}":
+                return httpx.Response(
+                    401,
+                    json={
+                        "error": {
+                            "message": f"Incorrect API key provided: {auth[7:]}",
+                            "type": "invalid_request_error",
+                            "code": "invalid_api_key",
+                        }
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={"object": "list", "data": [{"id": "gpt-5.5-codex"}, {"id": "gpt-5.5"}]},
+                headers={"x-ratelimit-limit-requests": "500"},
+            )
         return httpx.Response(404, text=json.dumps({"error": "not found"}))
 
     def client_factory(self):

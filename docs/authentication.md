@@ -84,3 +84,32 @@ MultiAI does not:
 - reuse browser cookies or sessions;
 - rotate between accounts to get around rate limits or quotas;
 - proxy requests on behalf of other users.
+
+## OpenAI Codex (added in 1.5.0)
+
+Codex supports two sign-in methods: **Sign in with ChatGPT** for subscription access, and an
+**API key** for usage-based access billed through the OpenAI Platform. With the default
+`file` credential store, Codex keeps the login in `auth.json` under `CODEX_HOME` (default
+`~/.codex`).
+
+- https://developers.openai.com/codex/auth
+- https://developers.openai.com/codex/config-sample
+
+**Decision.**
+
+- `api-key` accounts store OpenAI keys in the keychain and export `OPENAI_API_KEY`. Keys are
+  verified with `GET https://api.openai.com/v1/models` (Bearer header).
+- `cli-profile` accounts give each ChatGPT login its own `CODEX_HOME`, and MultiAI runs the
+  official `codex login` there. It only checks whether `auth.json` exists to show
+  "signed in", and never opens it.
+
+## Update: Gemini CLI and personal accounts (June 2026)
+
+Google announced on 19 May 2026 that from **18 June 2026** Gemini CLI stops serving personal
+Google accounts, including Google AI Pro and Ultra subscribers, and pointed them to
+Antigravity CLI. Gemini CLI still works with API keys (AI Studio has a free tier), Vertex AI,
+and Gemini Code Assist Standard/Enterprise licences. MultiAI now recommends an API key for
+Gemini and labels Google sign-in as work/school only.
+
+- https://www.aifreeapi.com/en/posts/gemini-cli-deprecated (third-party summary; confirm
+  against Google's own announcement)

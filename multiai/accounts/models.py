@@ -14,10 +14,15 @@ from multiai.errors import InvalidNameError
 class Provider(StrEnum):
     GEMINI = "gemini"
     CLAUDE = "claude"
+    CODEX = "codex"
 
     @property
     def display_name(self) -> str:
-        return {"gemini": "Google Gemini", "claude": "Anthropic Claude"}[self.value]
+        return {
+            "gemini": "Google Gemini",
+            "claude": "Anthropic Claude",
+            "codex": "OpenAI Codex",
+        }[self.value]
 
 
 class AuthType(StrEnum):

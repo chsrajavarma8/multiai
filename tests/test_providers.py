@@ -5,14 +5,16 @@ import pytest
 
 from multiai.accounts.models import Account, AuthStatus, AuthType, Provider
 from multiai.errors import AuthenticationFailedError, UnsupportedOperationError
-from multiai.providers import ClaudeProvider, GeminiProvider
+from multiai.providers import ClaudeProvider, CodexProvider, GeminiProvider
 from multiai.security import Secret
 from tests.conftest import (
     INVALID_KEY_CLAUDE,
     INVALID_KEY_GEMINI,
+    INVALID_OPENAI_KEY,
     RATE_LIMITED_CLAUDE,
     VALID_CLAUDE_KEY,
     VALID_GEMINI_KEY,
+    VALID_OPENAI_KEY,
 )
 
 
@@ -202,3 +204,49 @@ def test_vertex_verify_missing_file(client, tmp_path):
 def test_unsupported_auth_type():
     with pytest.raises(UnsupportedOperationError):
         ClaudeProvider().auth_method(AuthType.VERTEX)
+
+
+# ----------------------------------------------------------------------------- codex / openai
+def test_codex_verify_valid_uses_bearer_header(client, fake_api, tmp_path):
+    a = acct(Provider.CODEX, organization="org-1", project="proj-1")
+    r = CodexProvider().verify(a, Secret(VALID_OPENAI_KEY), client, tmp_path)
+    assert r.status is AuthStatus.VALID
+    assert [m.id for m in r.models] == ["gpt-5.5", "gpt-5.5-codex"]
+    req = fake_api.requests[-1]
+    assert req.headers["authorization"] == f"Bearer {VALID_OPENAI_KEY}"
+    assert req.headers["openai-organization"] == "org-1"
+    assert req.headers["openai-project"] == "proj-1"
+    assert VALID_OPENAI_KEY not in str(req.url)
+
+
+def test_codex_invalid_key_is_redacted(client, tmp_path):
+    r = CodexProvider().verify(acct(Provider.CODEX), Secret(INVALID_OPENAI_KEY), client, tmp_path)
+    assert r.status is AuthStatus.INVALID
+    assert INVALID_OPENAI_KEY not in r.detail  # server echoed the key back
+
+
+def test_codex_wrong_provider_keys_refused():
+    impl = CodexProvider()
+    assert "Claude" in impl.key_format_error("sk-ant-api03-xxxx")
+    assert "Gemini" in impl.key_format_error("AIzaSyxxxx")
+    assert impl.key_format_error("sk-proj-abc") is None
+    assert impl.key_format_warning("abc") is not None
+
+
+def test_codex_chatgpt_profile_sign_in_marker(client, tmp_path, monkeypatch):
+    monkeypatch.setattr("multiai.providers.base.shutil.which", lambda name: "/bin/" + name)
+    profile = tmp_path / "c"
+    profile.mkdir()
+    a = acct(Provider.CODEX, AuthType.CLI_PROFILE)
+    assert CodexProvider().verify(a, None, client, profile).status is AuthStatus.MISSING_CREDENTIAL
+    (profile / "auth.json").write_text("{}")
+    assert CodexProvider().verify(a, None, client, profile).status is AuthStatus.VALID
+
+
+def test_codex_env(tmp_path):
+    env = CodexProvider().build_env(acct(Provider.CODEX), Secret(VALID_OPENAI_KEY), tmp_path)
+    assert env == {"OPENAI_API_KEY": VALID_OPENAI_KEY}
+    p = tmp_path / "home"
+    env = CodexProvider().build_env(acct(Provider.CODEX, AuthType.CLI_PROFILE), None, p)
+    assert env == {"CODEX_HOME": str(p)} and p.is_dir()
+    assert CodexProvider.cli_login_args == ("login",)

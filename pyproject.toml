@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "multiai-manager"
 dynamic = ["version"]
-description = "Manage multiple Google Gemini and Anthropic Claude accounts from one terminal, with credentials kept in your OS keychain."
+description = "Manage multiple Claude, Codex (OpenAI) and Gemini accounts from one terminal, with credentials kept in your OS keychain."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "MultiAI Account Manager contributors" }]
-keywords = ["gemini", "claude", "anthropic", "google", "cli", "api-keys", "keyring", "accounts"]
+keywords = ["gemini", "claude", "codex", "openai", "anthropic", "google", "cli", "api-keys", "keyring", "accounts"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",

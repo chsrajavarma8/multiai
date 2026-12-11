@@ -49,7 +49,7 @@ function global:multiai {
             }
         }
         $tags = @()
-        foreach ($v in 'GEMINI', 'CLAUDE') {
+        foreach ($v in 'GEMINI', 'CLAUDE', 'CODEX') {
             $val = [Environment]::GetEnvironmentVariable("MULTIAI_${v}_ACCOUNT")
             if ($val) { $tags += "$($v.ToLower())=$val" }
         }
@@ -83,7 +83,7 @@ $__multiai_out
 EOF
             unset __multiai_cmd __multiai_out __op __var __val
             printf '\033]0;multiai: %s\007' \
-                "${MULTIAI_GEMINI_ACCOUNT:+gemini=$MULTIAI_GEMINI_ACCOUNT }${MULTIAI_CLAUDE_ACCOUNT:+claude=$MULTIAI_CLAUDE_ACCOUNT}"
+                "${MULTIAI_GEMINI_ACCOUNT:+gemini=$MULTIAI_GEMINI_ACCOUNT }${MULTIAI_CLAUDE_ACCOUNT:+claude=$MULTIAI_CLAUDE_ACCOUNT }${MULTIAI_CODEX_ACCOUNT:+codex=$MULTIAI_CODEX_ACCOUNT}"
             command multiai current
             ;;
         *) command multiai "$@" ;;
@@ -110,6 +110,8 @@ for /f "usebackq tokens=1-3" %%a in (`multiai.exe %* --emit`) do (
   if /i "%%a"=="set" if /i "%%b"=="MULTIAI_GEMINI_ACCOUNT" set "MULTIAI_GEMINI_ACCOUNT=%%c" & set "multiai_applied=1"
   if /i "%%a"=="unset" if /i "%%b"=="MULTIAI_CLAUDE_ACCOUNT" set "MULTIAI_CLAUDE_ACCOUNT=" & set "multiai_applied=1"
   if /i "%%a"=="unset" if /i "%%b"=="MULTIAI_GEMINI_ACCOUNT" set "MULTIAI_GEMINI_ACCOUNT=" & set "multiai_applied=1"
+  if /i "%%a"=="set" if /i "%%b"=="MULTIAI_CODEX_ACCOUNT" set "MULTIAI_CODEX_ACCOUNT=%%c" & set "multiai_applied=1"
+  if /i "%%a"=="unset" if /i "%%b"=="MULTIAI_CODEX_ACCOUNT" set "MULTIAI_CODEX_ACCOUNT=" & set "multiai_applied=1"
 )
 if not defined multiai_applied exit /b 1
 set "multiai_applied="
@@ -118,7 +120,7 @@ multiai.exe current
 exit /b 0
 :multiai_title
 setlocal EnableDelayedExpansion
-title multiai: claude=!MULTIAI_CLAUDE_ACCOUNT! gemini=!MULTIAI_GEMINI_ACCOUNT!
+title multiai: claude=!MULTIAI_CLAUDE_ACCOUNT! gemini=!MULTIAI_GEMINI_ACCOUNT! codex=!MULTIAI_CODEX_ACCOUNT!
 endlocal
 exit /b 0
 """

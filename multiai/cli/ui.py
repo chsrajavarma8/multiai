@@ -18,7 +18,11 @@ if TYPE_CHECKING:
 console = Console(highlight=False)
 err_console = Console(stderr=True, highlight=False)
 
-PROVIDER_STYLE = {Provider.GEMINI: "bold blue", Provider.CLAUDE: "bold dark_orange"}
+PROVIDER_STYLE = {
+    Provider.GEMINI: "bold blue",
+    Provider.CLAUDE: "bold dark_orange",
+    Provider.CODEX: "bold green",
+}
 
 STATUS_STYLE = {
     AuthStatus.VALID: ("✔ valid", "green"),
