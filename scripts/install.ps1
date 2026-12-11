@@ -31,8 +31,18 @@
     if (Get-Command python -ErrorAction SilentlyContinue) { $candidates.Add(@("python")) }
     foreach ($c in $candidates) {
         $exe = $c[0]; $rest = @($c | Select-Object -Skip 1)
-        & $exe @rest -c "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)" 2>$null
-        if ($LASTEXITCODE -eq 0) { $python = $c; break }
+        # A missing version makes py.exe write to stderr; in Windows PowerShell that is an
+        # error record, so probe with errors non-fatal and judge by the exit code only.
+        $ErrorActionPreference = "Continue"
+        try {
+            & $exe @rest -c "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)" 2>&1 |
+                Out-Null
+            $ok = ($LASTEXITCODE -eq 0)
+        } catch {
+            $ok = $false
+        }
+        $ErrorActionPreference = "Stop"
+        if ($ok) { $python = $c; break }
     }
     if (-not $python) {
         Write-Host "Python 3.12 or newer is required." -ForegroundColor Red
