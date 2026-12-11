@@ -40,6 +40,7 @@ class ClaudeProvider(BaseProvider):
     cli_binary = "claude"
     cli_home_env_var = "CLAUDE_CONFIG_DIR"
     model_env_var = "ANTHROPIC_MODEL"
+    cli_login_markers = (".credentials.json",)
     console_url = "https://platform.claude.com/settings/keys"
     usage_url = "https://platform.claude.com/usage"
     auth_methods = (

@@ -84,7 +84,9 @@ class Dashboard:
             )
             act = self.mgr.active_account(p, strict=False)
             subtitle = (
-                Text.assemble("active: ", (act.name, "bold"), " ", status_text(act.status))
+                Text.assemble(
+                    "active: ", (act.name, "bold"), " ", status_text(act.status, act.auth_type)
+                )
                 if act
                 else Text("no active account", style="dim")
             )
@@ -165,7 +167,9 @@ class Dashboard:
             with self.console.status(f"Verifying {selected.ref}..."):
                 result = self.mgr.verify(selected)
             self.message = Text.assemble(
-                f"{selected.ref}: ", status_text(result.status), f" {result.detail}"
+                f"{selected.ref}: ",
+                status_text(result.status, selected.auth_type),
+                f" {result.detail}",
             )
         elif key == "m":
             with self.console.status(f"Fetching models for {selected.ref}..."):

@@ -30,8 +30,13 @@ STATUS_STYLE = {
 }
 
 
-def status_text(status: AuthStatus) -> Text:
+def status_text(status: AuthStatus, auth: AuthType | None = None) -> Text:
     label, style = STATUS_STYLE[status]
+    if auth is AuthType.CLI_PROFILE:  # subscription / Google login through an official CLI
+        label = {
+            AuthStatus.VALID: "✔ signed in",
+            AuthStatus.MISSING_CREDENTIAL: "✘ not signed in",
+        }.get(status, label)
     return Text(label, style=style)
 
 
@@ -92,7 +97,7 @@ def accounts_table(
         row += [
             account.name,
             account.auth_type.value,
-            status_text(account.status),
+            status_text(account.status, account.auth_type),
             humanize(account.last_verified_at),
             str(len(account.models)) if account.models else "-",
         ]
@@ -116,7 +121,7 @@ def account_detail_panel(
     grid.add_column()
     grid.add_row("Provider", provider_text(account.provider))
     grid.add_row("Auth", impl.auth_method(account.auth_type).title)
-    grid.add_row("Status", status_text(account.status))
+    grid.add_row("Status", status_text(account.status, account.auth_type))
     if account.status_detail:
         grid.add_row("", f"[dim]{account.status_detail}[/dim]")
     if account.auth_type.stores_secret:

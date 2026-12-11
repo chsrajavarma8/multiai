@@ -262,7 +262,7 @@ def status(as_json: JsonOpt = False) -> None:
                 str(info["accounts"]),
                 (info["active"] or "[dim]-[/dim]") + source,
                 info["default"] or "[dim]-[/dim]",
-                status_text(active.status) if active else "[dim]-[/dim]",
+                status_text(active.status, active.auth_type) if active else "[dim]-[/dim]",
             )
         console.print(table)
         console.print(f"[bold]Credentials:[/bold] {summary['credential_backend']}")
@@ -336,6 +336,8 @@ def account_add(
             auth = _ask_auth_type(provider, key_given=bool(key_stdin or key_env))
             if auth is AuthType.CLI_PROFILE and not login and _interactive():
                 login = True  # interactive users want to log in right away
+            if name is None and _interactive():
+                name = _ask_name(mgr, provider, auth)
         method = impl.auth_method(auth)
         should_verify = ctx.settings.verify_on_add if verify is None else verify
 
@@ -367,7 +369,7 @@ def account_add(
             err_console.print(f"[yellow]Warning:[/yellow] {result.warning}")
         fp = f" (key {secret.fingerprint})" if secret else ""
         console.print(f"[green]✔[/green] Added [bold]{account.ref}[/bold] [{auth.value}]{fp}")
-        if result.verification:
+        if result.verification and auth is not AuthType.CLI_PROFILE:
             console.print("  ", status_text(account.status), f" {account.status_detail}")
         default = mgr.default_account(provider)
         if default and default.id == account.id:
@@ -383,6 +385,33 @@ def account_add(
                 )
     finally:
         ctx.close()
+
+
+def _ask_name(mgr, provider: Provider, auth: AuthType) -> str:
+    from rich.prompt import Prompt
+
+    from multiai.accounts.models import validate_name
+    from multiai.errors import InvalidNameError
+
+    base = {AuthType.CLI_PROFILE: "pro", AuthType.API_KEY: "api", AuthType.VERTEX: "gcp"}[auth]
+    suggestion, n = base, 2
+    while mgr.store.find(provider, suggestion):
+        suggestion, n = f"{base}-{n}", n + 1
+    while True:
+        answer = Prompt.ask(
+            "Name for this account (you'll type it, e.g. 'multiai use NAME')",
+            default=suggestion,
+            console=console,
+        )
+        try:
+            name = validate_name(answer)
+        except InvalidNameError as exc:
+            console.print(f"[red]{exc}[/red]")
+            continue
+        if mgr.store.find(provider, name):
+            console.print(f"[red]You already have a {provider.value} account named {name!r}.[/red]")
+            continue
+        return name
 
 
 def _interactive() -> bool:
@@ -492,7 +521,7 @@ def account_current(provider: ProviderOpt = None, as_json: JsonOpt = False) -> N
                 console.print(
                     provider_text(p),
                     f" [bold]{info['name']}[/bold] [{info['auth_type']}] ",
-                    status_text(AuthStatus(info["status"])),
+                    status_text(AuthStatus(info["status"]), AuthType(info["auth_type"])),
                     f" [dim]({SOURCE_LABEL[info['source']]})[/dim]",
                 )
     finally:
@@ -682,7 +711,7 @@ def account_verify(
                 result = mgr.verify(account)
             console.print(
                 f"[bold]{account.ref:<28}[/bold] ",
-                status_text(result.status),
+                status_text(result.status, account.auth_type),
                 f" [dim]{result.detail}[/dim]",
             )
             failed += result.status in (
@@ -740,7 +769,16 @@ def _launch_login(ctx: AppContext, account: Account) -> int:
         + ", then exit. MultiAI never reads the resulting tokens.[/dim]"
     )
     code = run_official_cli(impl.cli_binary, env)
-    mgr.verify(account)
+    result = mgr.verify(account)
+    console.print(
+        f"{account.ref}: ",
+        status_text(result.status, account.auth_type),
+        f" [dim]{result.detail}[/dim]",
+    )
+    if result.status is AuthStatus.VALID:
+        console.print(
+            f"Start it any time with: [bold]multiai {account.provider.value} {account.name}[/bold]"
+        )
     return code
 
 
@@ -931,12 +969,23 @@ def _resolve_target(
             raise ConfigError(f"{target!r} is not a provider (use gemini or claude).") from None
         return mgr.resolve(name, provider)
     if target:
-        return mgr.resolve(target, provider)
+        try:
+            return mgr.resolve(target, provider)
+        except AccountNotFoundError:
+            # "multiai use claude" -> choose among the Claude accounts.
+            if provider is None and target.lower() in {p.value for p in Provider}:
+                return _pick_account(mgr, Provider(target.lower()), prompt_text)
+            raise
     return _pick_account(mgr, provider, prompt_text)
 
 
 def _manual_hint(assignments: dict[str, str | None]) -> str:
-    if sys.platform == "win32":
+    from multiai.cli.shell import detect_shell
+
+    shell = detect_shell()
+    if shell == "cmd":
+        lines = [f"set {k}={v or ''}" for k, v in assignments.items()]
+    elif shell == "powershell":
         lines = [
             f"$env:{k} = '{v}'" if v else f"Remove-Item Env:{k} -ErrorAction SilentlyContinue"
             for k, v in assignments.items()
@@ -1109,8 +1158,25 @@ app.add_typer(shell_app, name="shell")
 
 ShellOpt = Annotated[
     str | None,
-    typer.Option("--shell", "-s", help="powershell | bash | zsh (default: detected)."),
+    typer.Option(
+        "--shell",
+        "-s",
+        help="powershell | cmd | bash | zsh (default: detected; on Windows both "
+        "PowerShell and Command Prompt).",
+    ),
 ]
+
+
+def _shells_for(shell: str | None) -> list[str]:
+    from multiai.cli import shell as sh
+
+    if shell:
+        if shell not in sh.SUPPORTED_SHELLS:
+            raise ConfigError(f"Unsupported shell {shell!r}. Use: {', '.join(sh.SUPPORTED_SHELLS)}")
+        return [shell]
+    if sys.platform == "win32":
+        return ["powershell", "cmd"]
+    return [sh.detect_shell()]
 
 
 @shell_app.command("install")
@@ -1119,10 +1185,19 @@ def shell_install(shell: ShellOpt = None) -> None:
     """Add the integration to your shell profile (enables 'multiai use')."""
     from multiai.cli import shell as sh
 
-    name = shell or sh.detect_shell()
-    for target in sh.profile_targets(name):
-        action = sh.install_into(target)
-        console.print(f"[green]✔[/green] {action.capitalize()} {name} integration in {target.path}")
+    for name in _shells_for(shell):
+        if name == "cmd":
+            action, hook = sh.cmd_install(_ctx().settings.paths.data_dir / "shell")
+            console.print(
+                f"[green]✔[/green] {action.capitalize()} Command Prompt integration ({hook})"
+            )
+            continue
+        for target in sh.profile_targets(name):
+            action = sh.install_into(target)
+            console.print(
+                f"[green]✔[/green] {action.capitalize()} {name} integration in {target.path}"
+            )
+    name = "powershell" if sys.platform == "win32" else (shell or sh.detect_shell())
     console.print(
         "Open a [bold]new terminal[/bold], then try:\n"
         "  multiai use <account>      [dim]# this terminal only[/dim]\n"
@@ -1151,12 +1226,17 @@ def shell_uninstall(shell: ShellOpt = None) -> None:
     """Remove the integration from your shell profile."""
     from multiai.cli import shell as sh
 
-    name = shell or sh.detect_shell()
     removed = False
-    for target in sh.profile_targets(name):
-        if sh.uninstall_from(target):
-            removed = True
-            console.print(f"[green]✔[/green] Removed integration from {target.path}")
+    for name in _shells_for(shell):
+        if name == "cmd":
+            if sh.cmd_uninstall(_ctx().settings.paths.data_dir / "shell"):
+                removed = True
+                console.print("[green]✔[/green] Removed Command Prompt integration")
+            continue
+        for target in sh.profile_targets(name):
+            if sh.uninstall_from(target):
+                removed = True
+                console.print(f"[green]✔[/green] Removed integration from {target.path}")
     if not removed:
         console.print("[dim]Integration was not installed.[/dim]")
 
@@ -1167,16 +1247,21 @@ def shell_status(shell: ShellOpt = None) -> None:
     """Show whether the integration is installed."""
     from multiai.cli import shell as sh
 
-    name = shell or sh.detect_shell()
-    for target in sh.profile_targets(name):
-        mark = "[green]installed[/green]" if sh.is_installed(target) else "[dim]not installed[/dim]"
-        console.print(f"{name}: {mark}  {target.path}")
+    def mark(ok: bool) -> str:
+        return "[green]installed[/green]" if ok else "[dim]not installed[/dim]"
+
+    for name in _shells_for(shell):
+        if name == "cmd":
+            console.print(f"cmd: {mark(sh.cmd_installed())}  (doskey macro via AutoRun)")
+            continue
+        for target in sh.profile_targets(name):
+            console.print(f"{name}: {mark(sh.is_installed(target))}  {target.path}")
 
 
 @shell_app.command("init")
 @handle_errors
 def shell_init(
-    shell: Annotated[str, typer.Argument(help="powershell | bash | zsh")],
+    shell: Annotated[str, typer.Argument(help="powershell | cmd | bash | zsh")],
 ) -> None:
     """Print the integration script (to add to your profile manually)."""
     from multiai.cli import shell as sh
@@ -1332,8 +1417,12 @@ def doctor(
     # Shell integration.
     try:
         name = sh.detect_shell()
-        targets = sh.profile_targets(name)
-        if any(sh.is_installed(t) for t in targets):
+        installed = (
+            sh.cmd_installed()
+            if name == "cmd"
+            else any(sh.is_installed(t) for t in sh.profile_targets(name))
+        )
+        if installed:
             if os.environ.get("MULTIAI_SHELL_HOOK"):
                 ok("Per-terminal accounts", f"{name} hook installed and active")
             else:

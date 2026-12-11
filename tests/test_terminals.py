@@ -313,3 +313,81 @@ def test_vault_two_processes_do_not_lose_updates(tmp_path):
     assert fresh.get("account:a") == "one"
     assert fresh.get("account:b") == "two"
     assert fresh.get("account:c") == "three"
+
+
+# ----------------------------------------------------------------------------- cmd.exe
+def test_cmd_autorun_install_preserves_other_entries(tmp_path, monkeypatch):
+    store = {"value": "doskey ll=dir $* & echo hi"}
+    monkeypatch.setattr(sh.os, "name", "nt")
+    monkeypatch.setattr(sh, "_read_autorun", lambda: store["value"])
+    monkeypatch.setattr(sh, "_write_autorun", lambda v: store.update(value=v))
+
+    action, hook = sh.cmd_install(tmp_path)
+    assert action == "installed" and hook.exists()
+    assert hook.read_bytes().count(b"\r\n") > 5  # batch files need CRLF
+    assert store["value"].startswith("doskey ll=dir $* & echo hi & doskey multiai=")
+    assert sh.cmd_install(tmp_path)[0] == "updated"
+    assert store["value"].count(sh.CMD_HOOK_NAME) == 1
+    assert sh.cmd_installed()
+    assert sh.cmd_uninstall(tmp_path)
+    assert store["value"] == "doskey ll=dir $* & echo hi"
+    assert not hook.exists()
+
+
+def test_manual_hint_uses_cmd_syntax(monkeypatch):
+    import multiai.cli.shell as shell_mod
+    from multiai.cli.commands import _manual_hint
+
+    monkeypatch.setattr(shell_mod, "detect_shell", lambda: "cmd")
+    assert (
+        _manual_hint({"MULTIAI_CLAUDE_ACCOUNT": "pro"}).strip() == "set MULTIAI_CLAUDE_ACCOUNT=pro"
+    )
+    monkeypatch.setattr(shell_mod, "detect_shell", lambda: "powershell")
+    assert "$env:MULTIAI_CLAUDE_ACCOUNT = 'pro'" in _manual_hint({"MULTIAI_CLAUDE_ACCOUNT": "pro"})
+
+
+def test_use_provider_only_picks_that_providers_account():
+    r = invoke("use", "gemini", "--emit")  # only one Gemini account -> chosen directly
+    assert r.exit_code == 0 and r.stdout.strip() == "set MULTIAI_GEMINI_ACCOUNT g1"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows Command Prompt")
+def test_cmd_hook_sets_only_safe_vars(tmp_path):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    script = tmp_path / "fake.py"
+    script.write_text(
+        "import sys\n"
+        "if 'use' in sys.argv[1:2]:\n"
+        "    print('set MULTIAI_CLAUDE_ACCOUNT work')\n"
+        "    print('set PATH hijacked')\n"
+        "    print('set MULTIAI_GEMINI_ACCOUNT bad&echo PWNED')\n",
+        encoding="utf-8",
+    )
+    (bindir / "multiai.bat").write_text(f'@"{sys.executable}" "{script}" %*\n')
+    hook = tmp_path / "hook.cmd"
+    # The hook calls multiai.exe; point it at the fake shim for this test.
+    hook.write_bytes(
+        sh.CMD_SCRIPT.replace("multiai.exe", "multiai.bat").replace("\n", "\r\n").encode()
+    )
+    runner_bat = tmp_path / "run.cmd"
+    runner_bat.write_bytes(
+        (
+            "@echo off\r\n"
+            f'set "PATH={bindir};%PATH%"\r\n'
+            'set "BEFORE=%PATH%"\r\n'
+            f'call "{hook}" use work >nul 2>&1\r\n'
+            "echo CLAUDE=%MULTIAI_CLAUDE_ACCOUNT%\r\n"
+            'if "%PATH%"=="%BEFORE%" echo PATHOK\r\n'
+        ).encode()
+    )
+    out = subprocess.run(
+        ["cmd.exe", "/d", "/c", str(runner_bat)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    ).stdout
+    assert "CLAUDE=work" in out
+    assert "PATHOK" in out
+    assert "PWNED" not in out

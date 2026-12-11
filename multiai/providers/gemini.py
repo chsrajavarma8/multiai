@@ -43,6 +43,7 @@ class GeminiProvider(BaseProvider):
     cli_binary = "gemini"
     cli_home_env_var = "GEMINI_CLI_HOME"
     model_env_var = "GEMINI_MODEL"
+    cli_login_markers = (".gemini/oauth_creds.json",)
     console_url = "https://aistudio.google.com/apikey"
     usage_url = "https://aistudio.google.com/usage"
     auth_methods = (

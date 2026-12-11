@@ -176,7 +176,8 @@ multiai dashboard
 Each terminal can use its own account at the same time, and switching in one terminal
 never affects another.
 
-**One-time setup** adds a small hook to your shell profile (PowerShell, bash or zsh):
+**One-time setup** adds a small hook to your shell (PowerShell **and** Command Prompt on
+Windows; bash or zsh on macOS/Linux):
 
 ```bash
 multiai shell install        # then open a NEW terminal
@@ -186,7 +187,7 @@ multiai shell install        # then open a NEW terminal
 
 | Command | What it does |
 |---|---|
-| `multiai use work` | Use `work` in **this terminal only** (also `multiai use claude work`, or just `multiai use` to pick from a list) |
+| `multiai use work` | Use `work` in **this terminal only** (also `multiai use claude work`; `multiai use claude` or just `multiai use` to pick from a list) |
 | `multiai claude` | Start Claude Code with this terminal's Claude account |
 | `multiai claude work` | Start Claude Code as `work`, without changing anything |
 | `multiai gemini` | Start Gemini CLI with this terminal's Gemini account |

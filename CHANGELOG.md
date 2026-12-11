@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-11
+
+### Added
+- **Command Prompt (cmd.exe) support** for per-terminal accounts. On Windows,
+  `multiai shell install` sets up both PowerShell and cmd.
+- `multiai use claude` (provider only) picks among that provider's accounts.
+- Quick setup (`multiai add claude`) asks for an account name instead of `account-1`.
+- Subscription accounts show **✔ signed in** / **✘ not signed in**, based only on whether
+  the official CLI has saved a login file. The file is never read.
+
+### Fixed
+- Help for `multiai use` without the hook now shows the right syntax for the current shell
+  (`set` for cmd, `$env:` for PowerShell, `export` for bash/zsh).
+
 ## [1.3.2] - 2026-12-11
 
 ### Fixed

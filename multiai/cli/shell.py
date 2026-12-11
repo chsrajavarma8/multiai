@@ -14,6 +14,7 @@ values are validated account names, so the output cannot inject shell code.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -25,7 +26,7 @@ from multiai.errors import ConfigError
 
 MARK_BEGIN = "# >>> multiai shell integration >>>"
 MARK_END = "# <<< multiai shell integration <<<"
-SUPPORTED_SHELLS = ("powershell", "bash", "zsh")
+SUPPORTED_SHELLS = ("powershell", "cmd", "bash", "zsh")
 
 POWERSHELL_SCRIPT = r"""
 $env:MULTIAI_SHELL_HOOK = '1'
@@ -91,7 +92,44 @@ EOF
 """.strip()
 
 
+# Windows Command Prompt: a batch file run through a doskey macro executes inside the
+# user's own cmd.exe, so it can change that window's environment. Values are assigned
+# with quoted `set "VAR=value"` and shown via delayed expansion, so even a malicious
+# value could not inject commands; only the two known variable names are accepted.
+CMD_SCRIPT = r"""@echo off
+rem Managed by `multiai shell install`. Remove with `multiai shell uninstall`.
+if /i "%~1"=="use" goto multiai_apply
+if /i "%~1"=="unuse" goto multiai_apply
+multiai.exe %*
+exit /b %errorlevel%
+:multiai_apply
+set "MULTIAI_SHELL_HOOK=1"
+set "multiai_applied="
+for /f "usebackq tokens=1-3" %%a in (`multiai.exe %* --emit`) do (
+  if /i "%%a"=="set" if /i "%%b"=="MULTIAI_CLAUDE_ACCOUNT" set "MULTIAI_CLAUDE_ACCOUNT=%%c" & set "multiai_applied=1"
+  if /i "%%a"=="set" if /i "%%b"=="MULTIAI_GEMINI_ACCOUNT" set "MULTIAI_GEMINI_ACCOUNT=%%c" & set "multiai_applied=1"
+  if /i "%%a"=="unset" if /i "%%b"=="MULTIAI_CLAUDE_ACCOUNT" set "MULTIAI_CLAUDE_ACCOUNT=" & set "multiai_applied=1"
+  if /i "%%a"=="unset" if /i "%%b"=="MULTIAI_GEMINI_ACCOUNT" set "MULTIAI_GEMINI_ACCOUNT=" & set "multiai_applied=1"
+)
+if not defined multiai_applied exit /b 1
+set "multiai_applied="
+call :multiai_title
+multiai.exe current
+exit /b 0
+:multiai_title
+setlocal EnableDelayedExpansion
+title multiai: claude=!MULTIAI_CLAUDE_ACCOUNT! gemini=!MULTIAI_GEMINI_ACCOUNT!
+endlocal
+exit /b 0
+"""
+
+CMD_HOOK_NAME = "multiai_cmd_hook.cmd"
+_AUTORUN_KEY = r"Software\Microsoft\Command Processor"
+
+
 def script_for(shell: str) -> str:
+    if shell == "cmd":
+        return CMD_SCRIPT
     if shell == "powershell":
         return POWERSHELL_SCRIPT
     if shell in ("bash", "zsh"):
@@ -99,9 +137,62 @@ def script_for(shell: str) -> str:
     raise ConfigError(f"Unsupported shell {shell!r}. Supported: {', '.join(SUPPORTED_SHELLS)}")
 
 
+def _windows_parent_shell() -> str | None:
+    """Name of the shell that started us on Windows: walk up past multiai.exe/python.exe."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wintypes.DWORD),
+                ("cntUsage", wintypes.DWORD),
+                ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t),
+                ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", wintypes.DWORD),
+                ("szExeFile", ctypes.c_wchar * 260),
+            ]
+
+        k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        snap = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+        if not snap or snap == wintypes.HANDLE(-1).value:
+            return None
+        procs: dict[int, tuple[int, str]] = {}
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        more = k32.Process32FirstW(snap, ctypes.byref(entry))
+        while more:
+            procs[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile.lower())
+            more = k32.Process32NextW(snap, ctypes.byref(entry))
+        k32.CloseHandle(snap)
+    except Exception:
+        return None
+    pid = os.getpid()
+    for _ in range(10):
+        parent = procs.get(pid)
+        if parent is None:
+            return None
+        pid = parent[0]
+        name = procs.get(pid, (0, ""))[1]
+        if name == "cmd.exe":
+            return "cmd"
+        if name in ("powershell.exe", "pwsh.exe"):
+            return "powershell"
+        if name in ("bash.exe", "sh.exe"):
+            return "bash"
+        if name == "zsh.exe":
+            return "zsh"
+    return None
+
+
 def detect_shell() -> str:
     if os.name == "nt":
-        return "powershell"
+        return _windows_parent_shell() or "powershell"
     shell = Path(os.environ.get("SHELL", "")).name
     if shell in ("bash", "zsh"):
         return shell
@@ -195,3 +286,66 @@ def uninstall_from(target: ProfileTarget) -> bool:
 
 def is_installed(target: ProfileTarget) -> bool:
     return target.path.exists() and MARK_BEGIN in target.path.read_text(encoding="utf-8-sig")
+
+
+# ----------------------------------------------------------------------------- cmd.exe
+def _autorun_entry(hook: Path) -> str:
+    return f'doskey multiai="{hook}" $*'
+
+
+def _read_autorun() -> str:
+    import winreg  # type: ignore[import-not-found]
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _AUTORUN_KEY) as key:
+            value, _kind = winreg.QueryValueEx(key, "AutoRun")
+            return str(value)
+    except OSError:
+        return ""
+
+
+def _write_autorun(value: str) -> None:
+    import winreg  # type: ignore[import-not-found]
+
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _AUTORUN_KEY) as key:
+        if value:
+            winreg.SetValueEx(key, "AutoRun", 0, winreg.REG_SZ, value)
+        else:
+            with contextlib.suppress(OSError):
+                winreg.DeleteValue(key, "AutoRun")
+
+
+def _without_our_entry(autorun: str) -> str:
+    parts = [p.strip() for p in autorun.split("&")]
+    return " & ".join(p for p in parts if p and CMD_HOOK_NAME not in p)
+
+
+def cmd_install(hook_dir: Path) -> tuple[str, Path]:
+    """Write the hook batch file and register it via the cmd AutoRun doskey macro."""
+    if os.name != "nt":
+        raise ConfigError("Command Prompt integration is only available on Windows.")
+    hook_dir.mkdir(parents=True, exist_ok=True)
+    hook = hook_dir / CMD_HOOK_NAME
+    # Batch files need CRLF line endings.
+    hook.write_text(CMD_SCRIPT.replace("\n", "\r\n"), encoding="ascii", newline="")
+    current = _read_autorun()
+    action = "updated" if CMD_HOOK_NAME in current else "installed"
+    rest = _without_our_entry(current)
+    _write_autorun(" & ".join(x for x in (rest, _autorun_entry(hook)) if x))
+    return action, hook
+
+
+def cmd_uninstall(hook_dir: Path) -> bool:
+    if os.name != "nt":
+        return False
+    current = _read_autorun()
+    removed = CMD_HOOK_NAME in current
+    if removed:
+        _write_autorun(_without_our_entry(current))
+    with contextlib.suppress(OSError):
+        (hook_dir / CMD_HOOK_NAME).unlink()
+    return removed
+
+
+def cmd_installed() -> bool:
+    return os.name == "nt" and CMD_HOOK_NAME in _read_autorun()

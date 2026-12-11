@@ -114,7 +114,7 @@ def test_remove_deletes_secret_and_reassigns_default(manager):
 
 def test_remove_cli_profile_deletes_profile_dir(manager):
     a = manager.add_account(Provider.CLAUDE, AuthType.CLI_PROFILE, name="sub").account
-    assert a.status is AuthStatus.EXTERNAL
+    assert a.status in (AuthStatus.MISSING_CREDENTIAL, AuthStatus.ERROR)  # not signed in yet
     profile = manager.profile_dir(a)
     profile.mkdir(parents=True)
     (profile / "x.json").write_text("{}")

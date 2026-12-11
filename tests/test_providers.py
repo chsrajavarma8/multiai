@@ -118,12 +118,34 @@ def test_key_format_warnings():
     assert g.key_format_warning("AIzaSyxxxx") is None
 
 
-def test_cli_profile_verify_is_external(client, tmp_path):
-    r = ClaudeProvider().verify(
-        acct(Provider.CLAUDE, AuthType.CLI_PROFILE), None, client, tmp_path / "p"
-    )
-    assert r.status is AuthStatus.EXTERNAL
-    assert "not initialised" in r.detail
+def test_cli_profile_sign_in_states(client, tmp_path, monkeypatch):
+    impl = ClaudeProvider()
+    a = acct(Provider.CLAUDE, AuthType.CLI_PROFILE)
+    profile = tmp_path / "p"
+
+    monkeypatch.setattr("multiai.providers.base.shutil.which", lambda name: None)
+    assert impl.verify(a, None, client, profile).status is AuthStatus.ERROR
+
+    monkeypatch.setattr("multiai.providers.base.shutil.which", lambda name: "/bin/" + name)
+    r = impl.verify(a, None, client, profile)
+    assert r.status is AuthStatus.MISSING_CREDENTIAL and "not signed in" in r.detail
+
+    profile.mkdir()
+    (profile / "settings.json").write_text("{}")
+    assert impl.verify(a, None, client, profile).status is AuthStatus.EXTERNAL
+
+    (profile / ".credentials.json").write_text("{}")
+    r = impl.verify(a, None, client, profile)
+    assert r.status is AuthStatus.VALID and "signed in" in r.detail
+
+
+def test_gemini_cli_sign_in_marker(client, tmp_path, monkeypatch):
+    monkeypatch.setattr("multiai.providers.base.shutil.which", lambda name: "/bin/" + name)
+    profile = tmp_path / "g"
+    (profile / ".gemini").mkdir(parents=True)
+    (profile / ".gemini" / "oauth_creds.json").write_text("{}")
+    a = acct(Provider.GEMINI, AuthType.CLI_PROFILE)
+    assert GeminiProvider().verify(a, None, client, profile).status is AuthStatus.VALID
 
 
 def test_cli_profile_models_unsupported(client):

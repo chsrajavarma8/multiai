@@ -79,6 +79,9 @@ class BaseProvider(ABC):
     usage_url: str
     auth_methods: tuple[AuthMethodInfo, ...]
     extra_settings: tuple[SettingSpec, ...] = ()
+    cli_login_markers: tuple[str, ...] = ()
+    """Files the official CLI creates in its profile after a successful sign-in.
+    MultiAI only checks that they exist; it never opens them."""
 
     def __init__(self, timeout: float = 15.0) -> None:
         self.timeout = timeout
@@ -193,20 +196,25 @@ class BaseProvider(ABC):
         return {}
 
     def _verify_cli_profile(self, profile_dir: Path) -> VerifyResult:
-        binary = shutil.which(self.cli_binary)
-        initialised = profile_dir.exists() and any(profile_dir.iterdir())
-        parts = []
-        parts.append(
-            f"'{self.cli_binary}' found on PATH"
-            if binary
-            else f"'{self.cli_binary}' not found on PATH - install the official CLI"
+        if not shutil.which(self.cli_binary):
+            return VerifyResult(
+                AuthStatus.ERROR,
+                f"'{self.cli_binary}' is not installed or not on PATH - install the official CLI",
+            )
+        if any((profile_dir / marker).is_file() for marker in self.cli_login_markers):
+            return VerifyResult(
+                AuthStatus.VALID, f"signed in with the official {self.cli_binary} CLI"
+            )
+        if profile_dir.is_dir() and any(profile_dir.iterdir()):
+            # e.g. macOS keeps the login in the Keychain, so there is no file to see.
+            return VerifyResult(
+                AuthStatus.EXTERNAL,
+                f"profile set up; sign-in is managed by {self.cli_binary} "
+                "and can't be checked here",
+            )
+        return VerifyResult(
+            AuthStatus.MISSING_CREDENTIAL, "not signed in yet - run: multiai account login <name>"
         )
-        parts.append(
-            "profile initialised"
-            if initialised
-            else "profile not initialised - run: multiai account login <name>"
-        )
-        return VerifyResult(AuthStatus.EXTERNAL, "; ".join(parts))
 
     # -- shared HTTP helpers -------------------------------------------------------
     @staticmethod
