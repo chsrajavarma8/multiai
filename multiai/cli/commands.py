@@ -1406,7 +1406,12 @@ def _move_running_launchers() -> list[tuple[Path, Path]]:
             exe.replace(target)
             moved.append((exe, target))
         except OSError:
-            pass
+            _restore_launchers(moved)
+            raise ConfigError(
+                "MultiAI is open in another window (for example a 'multiai' command waiting "
+                "for input), so it can't be updated right now. Finish or close it (Ctrl+C) "
+                "and run 'multiai update' again."
+            ) from None
     return moved
 
 
@@ -1450,6 +1455,7 @@ def update(
     if not newer and not force:
         console.print(f"You already have the latest version ({__version__}).")
         return
+    moved = _move_running_launchers()
     label = latest if newer else "a fresh copy"
     console.print(f"Updating MultiAI {__version__} → [bold]{label}[/bold] ...")
     # Reinstall only this package first, then make sure any new dependencies are present.
@@ -1458,7 +1464,6 @@ def update(
         [*base, "--upgrade", "--force-reinstall", "--no-deps", source],
         [*base, source],
     )
-    moved = _move_running_launchers()
     for step in steps:
         if subprocess.run(step, check=False).returncode != 0:
             _restore_launchers(moved)

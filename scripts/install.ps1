@@ -60,9 +60,38 @@
     } else {
         $venv = Join-Path $env:LOCALAPPDATA "multiai-manager\venv"
         if (-not (Test-Path "$venv\Scripts\python.exe")) { & $pyExe @pyArgs -m venv $venv }
+        # If multiai is open in another terminal its .exe is locked: Windows refuses to
+        # overwrite it but allows renaming, so move it aside and clean up old ones.
+        Get-ChildItem "$venv\Scripts" -Filter "multiai*.exe.old-*" -ErrorAction SilentlyContinue |
+            ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
+        $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $locked = 0
+        foreach ($exeFile in @(Get-ChildItem "$venv\Scripts" -Filter "multiai*.exe" -ErrorAction SilentlyContinue)) {
+            try { Rename-Item $exeFile.FullName "$($exeFile.Name).old-$stamp" -ErrorAction Stop }
+            catch { $locked++ }
+        }
+        if ($locked -gt 0) {
+            # Undo the renames that did succeed, then explain instead of letting pip fail.
+            Get-ChildItem "$venv\Scripts" -Filter "*.old-$stamp" -ErrorAction SilentlyContinue |
+                ForEach-Object { Rename-Item $_.FullName ($_.Name -replace "\.old-$stamp$", "") }
+            Write-Host ""
+            Write-Host "MultiAI is still running in another window, so it can't be updated." -ForegroundColor Yellow
+            Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -eq "multiai.exe" } |
+                ForEach-Object { Write-Host "  running: $($_.CommandLine.Trim()) (process $($_.ProcessId))" }
+            Write-Host "Finish or close that command (Ctrl+C), then run this installer again."
+            return
+        }
         & "$venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check --upgrade pip
         & "$venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check --upgrade $target
-        if ($LASTEXITCODE -ne 0) { throw "pip install failed." }
+        $pipFailed = ($LASTEXITCODE -ne 0)
+        # Put back any launcher pip did not replace (e.g. when the install failed).
+        Get-ChildItem "$venv\Scripts" -Filter "multiai*.exe.old-$stamp" -ErrorAction SilentlyContinue |
+            ForEach-Object {
+                $orig = Join-Path $_.DirectoryName ($_.Name -replace "\.old-$stamp$", "")
+                if (-not (Test-Path $orig)) { Rename-Item $_.FullName (Split-Path $orig -Leaf) }
+            }
+        if ($pipFailed) { throw "pip install failed." }
         $bin = "$venv\Scripts"
         $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
         if (($userPath -split ";") -notcontains $bin) {

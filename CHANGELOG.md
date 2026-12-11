@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-11
+
+### Fixed
+- Updating while `multiai` is open in another window (for example waiting for a key) now
+  stops with a clear "close that window" message, naming the command, instead of a
+  confusing pip error. Applies to both the Windows installer and `multiai update`.
+
 ## [1.3.1] - 2026-12-11
 
 ### Fixed

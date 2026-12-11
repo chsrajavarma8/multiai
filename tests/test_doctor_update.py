@@ -92,3 +92,16 @@ def test_windows_launcher_move_and_restore(tmp_path, monkeypatch):
     assert exe.read_text() == "new launcher"
     commands._cleanup_old_launchers()
     assert [p.name for p in tmp_path.iterdir()] == ["multiai.exe"]
+
+
+def test_update_reports_launcher_locked_by_other_window(tmp_path, monkeypatch):
+    monkeypatch.setattr(commands, "_scripts_dir", lambda: tmp_path)
+    monkeypatch.setattr(commands.sys, "platform", "win32")
+    (tmp_path / "multiai.exe").write_text("launcher")
+
+    def locked(self, target):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(type(tmp_path), "replace", locked)
+    with pytest.raises(commands.ConfigError, match="open in another window"):
+        commands._move_running_launchers()
