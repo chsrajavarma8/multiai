@@ -98,7 +98,11 @@ irm https://raw.githubusercontent.com/chsrajavarma8/multiai/main/scripts/install
 curl -fsSL https://raw.githubusercontent.com/chsrajavarma8/multiai/main/scripts/install.sh | sh
 ```
 
-Then open a **new terminal** and run `multiai init`. To update, run the same command again.
+Then open a **new terminal** and run `multiai init`.
+
+**Update** any time with `multiai update` (your accounts and keys are kept).
+**Something not working?** Run `multiai doctor`. It checks Python, key storage, accounts,
+the shell hook and Claude Code / Gemini CLI, and tells you how to fix each problem.
 
 Prefer to do it yourself?
 
@@ -205,6 +209,8 @@ removes the hook, and a backup of your profile is kept as `*.multiai-backup`.
 | `multiai open NAME… [--run]` | New terminal window pinned to the account(s) |
 | `multiai shell install\|uninstall\|status\|init SHELL` | Manage the per-terminal shell hook |
 | `multiai ls` / `current` / `add` | Shortcuts for `account list` / `current` / `add` |
+| `multiai doctor [--offline]` | Check the setup and show how to fix problems |
+| `multiai update [--check]` | Update to the latest version from GitHub |
 | `multiai account add PROVIDER [options]` | Add an account (see below) |
 | `multiai account list [-p P] [--json]` | List accounts (● active, ★ default) |
 | `multiai account current [-p P] [--json]` | Active account per provider and where the choice came from |

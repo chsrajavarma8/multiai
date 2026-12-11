@@ -28,6 +28,7 @@ MARK_END = "# <<< multiai shell integration <<<"
 SUPPORTED_SHELLS = ("powershell", "bash", "zsh")
 
 POWERSHELL_SCRIPT = r"""
+$env:MULTIAI_SHELL_HOOK = '1'
 function global:multiai {
     $exe = Get-Command multiai -CommandType Application -ErrorAction SilentlyContinue |
         Select-Object -First 1
@@ -62,6 +63,7 @@ function global:multiai {
 """.strip()
 
 POSIX_SCRIPT = r"""
+export MULTIAI_SHELL_HOOK=1
 multiai() {
     case "$1" in
         use|unuse)

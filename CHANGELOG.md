@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-11
+
+### Added
+- `multiai doctor`: checks Python, key storage, accounts, shell hook and the official CLIs,
+  with a fix for each problem and an update notice.
+- `multiai update`: updates to the latest version from GitHub.
+- GitHub Releases with wheel and sdist when a `v*` tag is pushed.
+
+### Changed
+- The version is defined once, in `multiai/__init__.py`.
+- The release workflow publishes to GitHub Releases instead of PyPI.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

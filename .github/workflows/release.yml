@@ -1,25 +1,32 @@
 name: Release
 
-# Publishes to PyPI using Trusted Publishing (no API token stored in GitHub).
-# Configure the "pypi" environment and a trusted publisher on pypi.org first.
+# Push a version tag to publish a GitHub Release with the built wheel and sdist:
+#   git tag v1.2.0 && git push origin v1.2.0
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  publish:
+  release:
     runs-on: ubuntu-latest
-    environment: pypi
-    permissions:
-      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check tag matches package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=$(python -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('multiai/__init__.py').read()).group(1))")
+          test "v$VERSION" = "$TAG" || { echo "Tag $TAG does not match version $VERSION"; exit 1; }
       - run: pip install build
       - run: python -m build
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --title "MultiAI $TAG" --generate-notes

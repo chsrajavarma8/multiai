@@ -50,6 +50,7 @@ jobs:
           multiai account list
           multiai status --json
           multiai dashboard --once
+          multiai doctor --offline
           multiai account remove ci --yes
 
   build:

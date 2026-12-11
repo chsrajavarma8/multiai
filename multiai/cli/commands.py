@@ -1117,3 +1117,230 @@ app.command("current", help="Shortcut for 'account current' (what THIS terminal 
     account_current
 )
 app.command("add", help="Shortcut for 'account add'.")(account_add)
+
+
+# ============================================================================ doctor / update
+def _latest_version(timeout: float = 5.0) -> str | None:
+    """Version string of the code on GitHub's main branch (None if unreachable)."""
+    import re
+
+    import httpx
+
+    from multiai import REPOSITORY
+
+    try:
+        r = httpx.get(
+            f"https://raw.githubusercontent.com/{REPOSITORY}/main/multiai/__init__.py",
+            timeout=timeout,
+            follow_redirects=False,
+        )
+        if r.status_code != 200:
+            return None
+        m = re.search(r'__version__\s*=\s*"([^"]+)"', r.text)
+        return m.group(1) if m else None
+    except httpx.HTTPError:
+        return None
+
+
+def _version_tuple(v: str) -> tuple[int, ...]:
+    parts = []
+    for piece in v.split("."):
+        digits = ""
+        for ch in piece:  # leading digits only: "0rc1" -> 0
+            if not ch.isdigit():
+                break
+            digits += ch
+        parts.append(int(digits or 0))
+    return tuple(parts)
+
+
+@app.command()
+@handle_errors
+def doctor(
+    offline: Annotated[
+        bool, typer.Option("--offline", help="Skip the online update check.")
+    ] = False,
+) -> None:
+    """Check your setup and explain how to fix any problem."""
+    import os
+    import shutil
+
+    from multiai.cli import shell as sh
+
+    rows: list[tuple[str, str, str, str]] = []  # (state, check, result, fix)
+
+    def ok(check: str, result: str, _fix: str = "") -> None:
+        rows.append(("ok", check, result, ""))
+
+    def warn(check: str, result: str, fix: str = "") -> None:
+        rows.append(("warn", check, result, fix))
+
+    def fail(check: str, result: str, fix: str = "") -> None:
+        rows.append(("fail", check, result, fix))
+
+    # Python and MultiAI itself.
+    py = sys.version_info
+    (ok if py >= (3, 12) else fail)(
+        "Python", f"{py.major}.{py.minor}.{py.micro}", "Install Python 3.12 or newer"
+    )
+    if offline:
+        ok("MultiAI version", __version__)
+    else:
+        latest = _latest_version()
+        if latest is None:
+            warn("MultiAI version", f"{__version__} (could not check for updates)")
+        elif _version_tuple(latest) > _version_tuple(__version__):
+            warn("MultiAI version", f"{__version__} - {latest} is available", "multiai update")
+        else:
+            ok("MultiAI version", f"{__version__} (latest)")
+
+    # Configuration and storage.
+    ctx = _ctx()
+    try:
+        settings = ctx.settings
+        try:
+            settings.paths.ensure()
+            probe = settings.paths.data_dir / ".write-test"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+            ok("Data folder", str(settings.paths.data_dir))
+        except OSError as exc:
+            fail("Data folder", f"not writable: {exc}", "Check folder permissions")
+
+        backend_choice = settings.credential_backend
+        vault_locked = (
+            backend_choice == "encrypted-file"
+            or (backend_choice == "auto" and settings.paths.vault.exists())
+        ) and not os.environ.get("MULTIAI_PASSPHRASE")
+        if vault_locked and settings.paths.vault.exists():
+            ok("Key storage", f"encrypted vault (locked) at {settings.paths.vault}")
+        else:
+            try:
+                backend = ctx.backend
+                key = "multiai:doctor-probe"
+                backend.set(key, "ok")
+                good = backend.get(key) == "ok"
+                backend.delete(key)
+                (ok if good else fail)("Key storage", backend.describe(), "Run: multiai init")
+            except MultiAIError as exc:
+                fail("Key storage", str(exc), "Run: multiai init --backend encrypted-file")
+
+        # Accounts.
+        mgr = ctx.manager
+        accounts = mgr.list_accounts()
+        if not accounts:
+            warn("Accounts", "none yet", "multiai add claude   or   multiai add gemini")
+        else:
+            broken = [
+                a
+                for a in accounts
+                if a.status in (AuthStatus.INVALID, AuthStatus.MISSING_CREDENTIAL, AuthStatus.ERROR)
+            ]
+            summary = ", ".join(f"{p.value}: {len(mgr.list_accounts(p))}" for p in Provider)
+            if broken:
+                warn(
+                    "Accounts",
+                    f"{summary}; needs attention: " + ", ".join(a.ref for a in broken),
+                    "multiai account verify --all",
+                )
+            else:
+                ok("Accounts", summary)
+        for p in Provider:
+            pinned = mgr.terminal_account_name(p)
+            if pinned and mgr.active_account(p, strict=False) is None:
+                fail(
+                    f"This terminal ({p.value})",
+                    f"set to missing account {pinned!r}",
+                    f"multiai unuse {p.value}",
+                )
+    finally:
+        ctx.close()
+
+    # Shell integration.
+    try:
+        name = sh.detect_shell()
+        targets = sh.profile_targets(name)
+        if any(sh.is_installed(t) for t in targets):
+            if os.environ.get("MULTIAI_SHELL_HOOK"):
+                ok("Per-terminal accounts", f"{name} hook installed and active")
+            else:
+                warn(
+                    "Per-terminal accounts",
+                    f"{name} hook installed, not loaded here",
+                    "Open a new terminal",
+                )
+        else:
+            warn(
+                "Per-terminal accounts",
+                "shell hook not installed (optional)",
+                "multiai shell install",
+            )
+    except MultiAIError as exc:
+        warn("Per-terminal accounts", str(exc))
+
+    # Official CLIs.
+    for binary, label, url in (
+        ("claude", "Claude Code", "https://code.claude.com/docs/en/setup"),
+        ("gemini", "Gemini CLI", "https://github.com/google-gemini/gemini-cli"),
+    ):
+        path = shutil.which(binary)
+        if path:
+            ok(label, path)
+        else:
+            warn(label, "not installed (optional)", f"Needed for 'multiai {binary}': {url}")
+
+    icon = {"ok": "[green]✔[/green]", "warn": "[yellow]![/yellow]", "fail": "[red]✘[/red]"}
+    table = Table(title="MultiAI doctor", title_justify="left", expand=True)
+    table.add_column("", width=1)
+    table.add_column("Check", style="bold", no_wrap=True)
+    table.add_column("Result", overflow="fold")
+    table.add_column("How to fix", style="cyan", overflow="fold")
+    for state, check, result, fix in rows:
+        table.add_row(icon[state], check, result, fix)
+    console.print(table)
+    failures = sum(state == "fail" for state, *_ in rows)
+    if failures:
+        console.print(f"[red]{failures} problem(s) found.[/red]")
+        raise typer.Exit(1)
+    console.print("[green]Everything needed is working.[/green]")
+
+
+@app.command()
+@handle_errors
+def update(
+    check: Annotated[
+        bool, typer.Option("--check", help="Only check whether an update is available.")
+    ] = False,
+) -> None:
+    """Update MultiAI to the latest version from GitHub."""
+    import subprocess
+
+    from multiai import UPDATE_URL
+
+    latest = _latest_version()
+    if latest is None:
+        raise ConfigError("Could not reach GitHub to check for updates. Check your connection.")
+    newer = _version_tuple(latest) > _version_tuple(__version__)
+    if check:
+        if newer:
+            console.print(
+                f"Update available: {__version__} → [bold]{latest}[/bold]. Run: multiai update"
+            )
+        else:
+            console.print(f"You have the latest version ({__version__}).")
+        return
+    if not newer:
+        console.print(f"You already have the latest version ({__version__}).")
+        return
+    console.print(f"Updating MultiAI {__version__} → [bold]{latest}[/bold] ...")
+    # Reinstall only this package first (fast, works while the launcher is in use),
+    # then make sure any new dependencies are present.
+    base = [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check"]
+    steps = (
+        [*base, "--upgrade", "--force-reinstall", "--no-deps", UPDATE_URL],
+        [*base, UPDATE_URL],
+    )
+    for step in steps:
+        if subprocess.run(step, check=False).returncode != 0:
+            raise ConfigError("Update failed. You can always re-run the installer from the README.")
+    console.print(f"[green]✔[/green] Updated to {latest}. Your accounts and keys are unchanged.")
