@@ -29,4 +29,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/* --title "MultiAI $TAG" --generate-notes
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --draft=false --title "MultiAI $TAG"
+          else
+            gh release create "$TAG" dist/* --title "MultiAI $TAG" --generate-notes
+          fi
