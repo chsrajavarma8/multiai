@@ -1,0 +1,29 @@
+# MultiAI Account Manager - example configuration
+#
+# Location (created by `multiai init`):
+#   Linux:   ~/.config/multiai/config.toml
+#   macOS:   ~/Library/Application Support/multiai/config.toml
+#   Windows: %LOCALAPPDATA%\multiai\config.toml
+#   or $MULTIAI_HOME/config.toml if MULTIAI_HOME is set.
+#
+# This file NEVER contains secrets. API keys live in the OS keychain or in the
+# encrypted vault.
+
+[credentials]
+# auto           - OS keychain; falls back to an existing encrypted vault
+# keyring        - OS keychain only (macOS Keychain, Windows Credential Manager,
+#                  Secret Service / KWallet on Linux)
+# encrypted-file - AES-256-GCM vault unlocked with a passphrase (headless Linux, containers)
+backend = "auto"
+
+[network]
+# Timeout in seconds for calls to provider APIs (verification, model listing).
+timeout = 15.0
+
+[accounts]
+# Verify credentials with the provider when adding an account (override with --no-verify).
+verify_on_add = true
+
+[dashboard]
+# How many model ids to show per account in the dashboard detail panel.
+models_limit = 8

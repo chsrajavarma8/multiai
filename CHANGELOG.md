@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.1.0] - 2026-12-11
+
+### Added
+- Per-terminal accounts: `multiai use` / `unuse` with shell integration
+  (`multiai shell install|uninstall|status|init`) for PowerShell, bash and zsh.
+- `multiai claude [account]` and `multiai gemini [account]` launch the official CLIs.
+- `multiai open <account> [--run]` opens a new terminal window pinned to an account.
+- Shortcuts: `multiai ls`, `multiai current`, `multiai add`.
+
+### Changed
+- `account switch` is documented as the all-terminals choice; `current` shows whether the
+  choice comes from this terminal, all terminals or the default.
+
+### Fixed
+- Keys piped from Windows PowerShell 5.1 had a UTF-8 BOM prepended; it is now stripped and
+  other invisible characters are rejected.
+- Several terminals at once: SQLite waits for locks, and the encrypted vault re-reads
+  entries before writing, so concurrent changes are not lost.
+- A terminal pointing at a deleted account gets a clear message instead of failing list/status.
+
+## [1.0.0] - 2026-12-11
+
+### Added
+- Gemini accounts: AI Studio API keys, Vertex AI (IAM/ADC), Gemini CLI profiles.
+- Claude accounts: Claude Console API keys, Claude Code profiles.
+- Commands: `init`, `providers`, `status`, `models`, `exec`, `dashboard`, and
+  `account add|list|current|switch|default|rename|remove|show|set|unset|verify|update-key|login`.
+- OS keychain credential storage with an AES-256-GCM encrypted-vault fallback.
+- Interactive Rich dashboard.
+- Refusal of consumer-subscription OAuth tokens used as API keys.
+- Test suite and CI on Linux, macOS and Windows.

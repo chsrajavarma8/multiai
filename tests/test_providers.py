@@ -1,0 +1,182 @@
+from pathlib import Path
+
+import httpx
+import pytest
+
+from multiai.accounts.models import Account, AuthStatus, AuthType, Provider
+from multiai.errors import AuthenticationFailedError, UnsupportedOperationError
+from multiai.providers import ClaudeProvider, GeminiProvider
+from multiai.security import Secret
+from tests.conftest import (
+    INVALID_KEY_CLAUDE,
+    INVALID_KEY_GEMINI,
+    RATE_LIMITED_CLAUDE,
+    VALID_CLAUDE_KEY,
+    VALID_GEMINI_KEY,
+)
+
+
+def acct(provider, auth=AuthType.API_KEY, **settings):
+    return Account(id="x", provider=provider, name="n", auth_type=auth, settings=settings)
+
+
+@pytest.fixture
+def client(fake_api):
+    with fake_api.client_factory()() as c:
+        yield c
+
+
+def test_claude_verify_valid(client, fake_api, tmp_path):
+    r = ClaudeProvider().verify(acct(Provider.CLAUDE), Secret(VALID_CLAUDE_KEY), client, tmp_path)
+    assert r.status is AuthStatus.VALID
+    assert [m.id for m in r.models] == ["claude-opus-5-5", "claude-sonnet-5-5"]
+    assert r.rate_limits == {"anthropic-ratelimit-requests-limit": "50"}
+    req = fake_api.requests[-1]
+    assert req.headers["anthropic-version"] == "2023-06-01"
+    assert VALID_CLAUDE_KEY not in str(req.url)
+
+
+def test_claude_verify_invalid_redacts_key(client, tmp_path):
+    r = ClaudeProvider().verify(acct(Provider.CLAUDE), Secret(INVALID_KEY_CLAUDE), client, tmp_path)
+    assert r.status is AuthStatus.INVALID
+    assert "401" in r.detail
+    assert INVALID_KEY_CLAUDE not in r.detail  # server echoed it back; we must redact
+
+
+def test_claude_rate_limited_counts_as_valid(client, tmp_path):
+    r = ClaudeProvider().verify(
+        acct(Provider.CLAUDE), Secret(RATE_LIMITED_CLAUDE), client, tmp_path
+    )
+    assert r.status is AuthStatus.VALID
+    assert "rate limited" in r.detail
+
+
+def test_claude_workspace_header(client, fake_api, tmp_path):
+    ClaudeProvider().verify(
+        acct(Provider.CLAUDE, workspace_id="wrkspc_1"), Secret(VALID_CLAUDE_KEY), client, tmp_path
+    )
+    assert fake_api.requests[-1].headers["anthropic-workspace-id"] == "wrkspc_1"
+
+
+def test_claude_pagination():
+    pages = {
+        None: {"data": [{"id": "m1"}], "has_more": True, "last_id": "m1"},
+        "m1": {"data": [{"id": "m2"}], "has_more": False, "last_id": "m2"},
+    }
+
+    def handler(request):
+        return httpx.Response(200, json=pages[request.url.params.get("after_id")])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as c:
+        models = ClaudeProvider().list_models(acct(Provider.CLAUDE), Secret(VALID_CLAUDE_KEY), c)
+    assert [m.id for m in models] == ["m1", "m2"]
+
+
+def test_claude_list_models_invalid(client):
+    with pytest.raises(AuthenticationFailedError):
+        ClaudeProvider().list_models(acct(Provider.CLAUDE), Secret(INVALID_KEY_CLAUDE), client)
+
+
+def test_gemini_verify_valid_filters_generate_content(client, fake_api, tmp_path):
+    r = GeminiProvider().verify(acct(Provider.GEMINI), Secret(VALID_GEMINI_KEY), client, tmp_path)
+    assert r.status is AuthStatus.VALID
+    assert [m.id for m in r.models] == ["gemini-3-pro"]
+    req = fake_api.requests[-1]
+    assert req.headers["x-goog-api-key"] == VALID_GEMINI_KEY
+    assert VALID_GEMINI_KEY not in str(req.url)
+
+
+def test_gemini_verify_invalid(client, tmp_path):
+    r = GeminiProvider().verify(acct(Provider.GEMINI), Secret(INVALID_KEY_GEMINI), client, tmp_path)
+    assert r.status is AuthStatus.INVALID
+    assert "API key not valid" in r.detail
+
+
+def test_network_error_is_reported_not_raised(tmp_path):
+    def boom(request):
+        raise httpx.ConnectError("no route", request=request)
+
+    with httpx.Client(transport=httpx.MockTransport(boom)) as c:
+        r = GeminiProvider().verify(acct(Provider.GEMINI), Secret(VALID_GEMINI_KEY), c, tmp_path)
+    assert r.status is AuthStatus.ERROR
+    assert "ConnectError" in r.detail
+
+
+def test_missing_secret(client, tmp_path):
+    r = ClaudeProvider().verify(acct(Provider.CLAUDE), None, client, tmp_path)
+    assert r.status is AuthStatus.MISSING_CREDENTIAL
+
+
+def test_key_format_warnings():
+    c, g = ClaudeProvider(), GeminiProvider()
+    assert "subscription OAuth token" in c.key_format_error("sk-ant-oat01-xxxx")
+    assert c.key_format_error("sk-ant-api03-xxxx") is None
+    assert "OAuth token" in g.key_format_error("ya29.abc")
+    assert "Admin" in c.key_format_warning("sk-ant-admin01-xxxx")
+    assert c.key_format_warning("sk-ant-api03-xxxx") is None
+    assert c.key_format_warning("foo") is not None
+    assert g.key_format_warning("AIzaSyxxxx") is None
+
+
+def test_cli_profile_verify_is_external(client, tmp_path):
+    r = ClaudeProvider().verify(
+        acct(Provider.CLAUDE, AuthType.CLI_PROFILE), None, client, tmp_path / "p"
+    )
+    assert r.status is AuthStatus.EXTERNAL
+    assert "not initialised" in r.detail
+
+
+def test_cli_profile_models_unsupported(client):
+    with pytest.raises(UnsupportedOperationError):
+        GeminiProvider().list_models(acct(Provider.GEMINI, AuthType.CLI_PROFILE), None, client)
+
+
+def test_build_env_api_key_and_model(tmp_path):
+    env = ClaudeProvider().build_env(
+        acct(Provider.CLAUDE, default_model="claude-opus-5-5"), Secret(VALID_CLAUDE_KEY), tmp_path
+    )
+    assert env == {"ANTHROPIC_API_KEY": VALID_CLAUDE_KEY, "ANTHROPIC_MODEL": "claude-opus-5-5"}
+
+
+def test_build_env_cli_profile_creates_dir(tmp_path):
+    profile = tmp_path / "prof"
+    env = GeminiProvider().build_env(acct(Provider.GEMINI, AuthType.CLI_PROFILE), None, profile)
+    assert env == {"GEMINI_CLI_HOME": str(profile)}
+    assert profile.is_dir()
+
+
+def test_build_env_vertex(tmp_path):
+    a = acct(
+        Provider.GEMINI,
+        AuthType.VERTEX,
+        project="p1",
+        location="us-central1",
+        credentials_file="~/sa.json",
+    )
+    env = GeminiProvider().build_env(a, None, tmp_path)
+    assert env["GOOGLE_GENAI_USE_VERTEXAI"] == "true"
+    assert env["GOOGLE_CLOUD_PROJECT"] == "p1"
+    assert env["GOOGLE_APPLICATION_CREDENTIALS"] == str(Path("~/sa.json").expanduser())
+    assert "GEMINI_API_KEY" not in env
+
+
+def test_vertex_verify_missing_settings(client, tmp_path):
+    r = GeminiProvider().verify(acct(Provider.GEMINI, AuthType.VERTEX), None, client, tmp_path)
+    assert r.status is AuthStatus.MISSING_CREDENTIAL
+
+
+def test_vertex_verify_missing_file(client, tmp_path):
+    a = acct(
+        Provider.GEMINI,
+        AuthType.VERTEX,
+        project="p",
+        location="l",
+        credentials_file=str(tmp_path / "nope.json"),
+    )
+    r = GeminiProvider().verify(a, None, client, tmp_path)
+    assert r.status is AuthStatus.MISSING_CREDENTIAL
+
+
+def test_unsupported_auth_type():
+    with pytest.raises(UnsupportedOperationError):
+        ClaudeProvider().auth_method(AuthType.VERTEX)
