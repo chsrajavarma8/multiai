@@ -236,3 +236,40 @@ def test_init_with_encrypted_file(home, monkeypatch):
 def test_init_rejects_bad_backend():
     r = invoke("init", "--backend", "plaintext")
     assert r.exit_code == 1
+
+
+def test_add_subscription_flag_creates_claude_code_profile():
+    for flag, name in (("--subscription", "pro"), ("--pro", "max")):
+        r = invoke("account", "add", "claude", "-n", name, flag)
+        assert r.exit_code == 0, r.output
+    data = {a["name"]: a for a in json.loads(invoke("account", "list", "--json").output)}
+    assert data["pro"]["auth_type"] == "cli-profile"
+    assert data["max"]["auth_type"] == "cli-profile"
+    r = invoke("account", "add", "claude", "-n", "x", "--pro", "--auth", "api-key")
+    assert r.exit_code == 1
+
+
+def test_interactive_chooser_picks_subscription(monkeypatch):
+    import multiai.cli.commands as commands
+
+    monkeypatch.setattr(commands, "_interactive", lambda: True)
+    monkeypatch.setattr(commands, "_launch_login", lambda ctx, account: 0)
+    r = invoke("add", "claude", "-n", "sub", input="1\n")
+    assert r.exit_code == 0, r.output
+    assert "Claude Pro / Max" in r.output
+    acct = json.loads(invoke("account", "show", "sub", "--json").output)
+    assert acct["auth_type"] == "cli-profile"
+    assert acct["env_vars"] == ["CLAUDE_CONFIG_DIR"]
+
+
+def test_interactive_chooser_picks_api_key(monkeypatch):
+    import multiai.cli.commands as commands
+
+    monkeypatch.setattr(commands, "_ask_auth_type", lambda provider, key_given: AuthTypeAPI)
+    r = invoke("add", "claude", "-n", "k", "--key-stdin", input=VALID_CLAUDE_KEY)
+    assert r.exit_code == 0, r.output
+
+
+from multiai.accounts.models import AuthType as _AuthType  # noqa: E402
+
+AuthTypeAPI = _AuthType.API_KEY

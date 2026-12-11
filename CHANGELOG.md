@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-11
+
+### Added
+- `multiai add claude` asks whether to use a **Claude Pro/Max subscription** (through Claude
+  Code) or an **API key**, and opens the Claude Code login straight away for subscriptions.
+- `--pro` / `--subscription` flags, the same as `--auth cli-profile`.
+- README section on using Pro/Max in the terminal.
+
 ## [1.2.0] - 2026-12-11
 
 ### Added

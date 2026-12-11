@@ -279,8 +279,23 @@ def account_add(
         str | None, typer.Option("--name", "-n", help="Account name (default: account-N).")
     ] = None,
     auth: Annotated[
-        AuthType, typer.Option("--auth", "-a", help="Authentication method.")
-    ] = AuthType.API_KEY,
+        AuthType | None,
+        typer.Option(
+            "--auth",
+            "-a",
+            help="api-key, vertex (gemini) or cli-profile (Claude Pro/Max, Google login). "
+            "Asked interactively when omitted.",
+            show_default=False,
+        ),
+    ] = None,
+    subscription: Annotated[
+        bool,
+        typer.Option(
+            "--subscription",
+            "--pro",
+            help="Claude Pro/Max (or Google login for Gemini): same as --auth cli-profile.",
+        ),
+    ] = False,
     key_stdin: Annotated[
         bool, typer.Option("--key-stdin", help="Read the API key from standard input.")
     ] = False,
@@ -312,6 +327,14 @@ def account_add(
     try:
         mgr = ctx.manager
         impl = mgr.provider(provider)
+        if subscription:
+            if auth not in (None, AuthType.CLI_PROFILE):
+                raise ConfigError("--subscription cannot be combined with --auth " + auth.value)
+            auth = AuthType.CLI_PROFILE
+        if auth is None:
+            auth = _ask_auth_type(provider, key_given=bool(key_stdin or key_env))
+            if auth is AuthType.CLI_PROFILE and not login and _interactive():
+                login = True  # interactive users want to log in right away
         method = impl.auth_method(auth)
         should_verify = ctx.settings.verify_on_add if verify is None else verify
 
@@ -359,6 +382,55 @@ def account_add(
                 )
     finally:
         ctx.close()
+
+
+def _interactive() -> bool:
+    return sys.stdin.isatty()
+
+
+def _ask_auth_type(provider: Provider, *, key_given: bool) -> AuthType:
+    """Ask how to sign in, in plain words. Non-interactive runs default to an API key."""
+    if key_given or not _interactive():
+        return AuthType.API_KEY
+    from rich.prompt import Prompt
+
+    if provider is Provider.CLAUDE:
+        options = [
+            (
+                "1",
+                AuthType.CLI_PROFILE,
+                "Claude Pro / Max / Team subscription",
+                "use Claude Code in the terminal with your subscription; you log in in the browser",
+            ),
+            (
+                "2",
+                AuthType.API_KEY,
+                "Claude API key (sk-ant-...)",
+                "pay-as-you-go key from platform.claude.com, for scripts and apps",
+            ),
+        ]
+    else:
+        options = [
+            (
+                "1",
+                AuthType.CLI_PROFILE,
+                "Google account login (Google AI Pro / free tier)",
+                "use Gemini CLI in the terminal; you sign in with Google in the browser",
+            ),
+            (
+                "2",
+                AuthType.API_KEY,
+                "Gemini API key (AIza...)",
+                "key from aistudio.google.com, for scripts and apps",
+            ),
+            ("3", AuthType.VERTEX, "Google Cloud Vertex AI", "for Google Cloud projects"),
+        ]
+    console.print(f"How do you want to use [bold]{provider.display_name}[/bold]?")
+    for key, _auth, title, detail in options:
+        console.print(f"  [bold]{key}[/bold]  {title}")
+        console.print(f"     [dim]{detail}[/dim]")
+    choice = Prompt.ask("Choose", choices=[o[0] for o in options], default="1", console=console)
+    return next(a for k, a, *_ in options if k == choice)
 
 
 # ----------------------------------------------------------------------------- list/current

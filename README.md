@@ -26,6 +26,7 @@ $ multiai account list
 - [Features](#features)
 - [How authentication works (read this first)](#how-authentication-works-read-this-first)
 - [Installation](#installation)
+- [Use your Claude Pro / Max subscription](#use-your-claude-pro--max-subscription-in-the-terminal)
 - [Quick start](#quick-start)
 - [Different accounts in different terminals](#different-accounts-in-different-terminals)
 - [Command reference](#command-reference)
@@ -132,6 +133,27 @@ server, container or WSL without a Secret Service, use the encrypted vault:
 multiai init --backend encrypted-file
 ```
 
+## Use your Claude Pro / Max subscription in the terminal
+
+```bash
+multiai add claude --pro -n pro      # or just: multiai add claude  and choose 1
+```
+
+This opens **Claude Code** with its own private profile. Type `/login`, pick
+**Claude account with subscription**, and finish in the browser. After that:
+
+```bash
+multiai claude pro        # Claude Code, using your Pro/Max plan
+```
+
+Add one profile per subscription (for example `-n work-max` and `-n personal-pro`), and use
+`multiai use <name>` to keep a different one in each terminal. Google accounts work the same
+way for Gemini CLI: `multiai add gemini --pro`.
+
+Claude Code does the login and keeps the token; MultiAI never reads it. Anthropic only
+allows Pro/Max logins inside Claude Code and Claude.ai, so a subscription works for
+`multiai claude` but not as an API key for scripts. Scripts need a Console API key.
+
 ## Quick start
 
 ```bash
@@ -228,7 +250,8 @@ removes the hook, and a backup of your profile is kept as `*.multiai-backup`.
 
 ```text
 --name/-n NAME        account name (default: account-N)
---auth/-a TYPE        api-key (default) | vertex (gemini) | cli-profile
+--auth/-a TYPE        api-key | vertex (gemini) | cli-profile (asked if omitted)
+--pro/--subscription  Claude Pro/Max or Google login (same as --auth cli-profile)
 --key-stdin           read the key from stdin:   cat key.txt | multiai account add claude --key-stdin
 --key-env VAR         read the key from an environment variable
 --set/-s KEY=VALUE    account setting, repeatable
